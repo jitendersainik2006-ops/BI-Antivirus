@@ -118,6 +118,14 @@ class ScanView(tk.Frame):
         )
         self.btn_rescue_env.pack(side="left", padx=(0, 8))
 
+        self.btn_rocket_boost = ttk.Button(
+            tools_row,
+            text="🚀 Smart Scan + Rocket Boost",
+            style="Primary.TButton",
+            command=self._open_rocket_boost_dialog,
+        )
+        self.btn_rocket_boost.pack(side="left", padx=(0, 8))
+
         if self.on_navigate:
             self.btn_sched_shortcut = ttk.Button(
                 tools_row,
@@ -740,6 +748,11 @@ class ScanView(tk.Frame):
         threading.Thread(target=_run_audit, daemon=True).start()
 
         ttk.Button(dialog, text="Close", style="Secondary.TButton", command=dialog.destroy).pack(pady=(0, 14))
+
+    def _open_rocket_boost_dialog(self) -> None:
+        """Open the Smart Scan + Rocket Boost window."""
+        from bi_antivirus.ui.views.rocket_boost_view import RocketBoostDialog
+        RocketBoostDialog(self, self.engine)
 
     def _open_rescue_dialog(self) -> None:
         """Open Windows Rescue Environment Diagnostics & Offline Media Preparation Dialog."""

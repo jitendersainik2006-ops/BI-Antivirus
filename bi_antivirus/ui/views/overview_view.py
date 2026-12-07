@@ -47,6 +47,10 @@ class OverviewView(tk.Frame):
             if hasattr(scan_v, "_open_activation_dialog"):
                 self.after(50, scan_v._open_activation_dialog)
 
+    def _open_rocket_boost(self) -> None:
+        from bi_antivirus.ui.views.rocket_boost_view import RocketBoostDialog
+        RocketBoostDialog(self, self.engine)
+
     def _build_ui(self) -> None:
         # 0. Welcome & Membership Header Strip
         welcome_bar = tk.Frame(self, bg=THEME["bg_darkest"])
@@ -159,7 +163,15 @@ class OverviewView(tk.Frame):
             justify="center",
             anchor="center",
         )
-        quick_sub.pack(fill="x")
+        quick_sub.pack(fill="x", pady=(0, 6))
+
+        self.btn_hero_rocket_boost = ttk.Button(
+            hero_action,
+            text="🚀 Rocket Boost",
+            style="Secondary.TButton",
+            command=self._open_rocket_boost,
+        )
+        self.btn_hero_rocket_boost.pack(fill="x")
 
         # 2. Metric Stat Cards Grid (Black & Gold)
         stats_grid = tk.Frame(self, bg=THEME["bg_darkest"])

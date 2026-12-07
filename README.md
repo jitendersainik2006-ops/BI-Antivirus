@@ -2,40 +2,40 @@
 ### Multi-Platform Sovereign Endpoint Security & Centralized Update Defense
 **Windows 10/11 x64 &bull; Android 8.0+ (API 26–34) &bull; iOS 15.0+ Source-Ready**
 
-[![Platform Version](https://img.shields.io/badge/Release-v1.1.0-D4AF37.svg?style=for-the-badge&logo=shield)](https://github.com/jitendersainik2006-ops/BI-Antivirus/releases/tag/v1.1.0)
+[![Platform Version](https://img.shields.io/badge/Release-v1.1.1-D4AF37.svg?style=for-the-badge&logo=shield)](https://github.com/jitendersainik2006-ops/BI-Antivirus/releases/tag/v1.1.1)
 [![Engine Status](https://img.shields.io/badge/Engine-2026.11--RELEASE-00d285.svg?style=for-the-badge)](#)
 [![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-0078d7.svg?style=for-the-badge&logo=windows)](#windows-downloads--installation)
 [![Android](https://img.shields.io/badge/Android-8.0%2B%20(API%2026--34)-3DDC84.svg?style=for-the-badge&logo=android)](#android-downloads--installation)
-[![Windows Tests](https://img.shields.io/badge/Windows%20Tests-313%2F313%20PASSING-brightgreen.svg?style=for-the-badge)](#)
-[![Android Tests](https://img.shields.io/badge/Android%20Tests-77%2F77%20PASSING-brightgreen.svg?style=for-the-badge)](#)
+[![Windows Tests](https://img.shields.io/badge/Windows%20Tests-316%2F316%20PASSING-brightgreen.svg?style=for-the-badge)](#)
+[![Android Tests](https://img.shields.io/badge/Android%20Tests-80%2F80%20PASSING-brightgreen.svg?style=for-the-badge)](#)
 
 ---
 
-## 🪟 Windows Downloads & Installation (v1.1.0)
+## 🪟 Windows Downloads & Installation (v1.1.1 — Smart Scan + Rocket Boost)
 
 > **Windows Packages Only** — See [WINDOWS_INSTALLATION.md](WINDOWS_INSTALLATION.md) for full setup, upgrade, and uninstall instructions.
 
 | Package | File Name | Size | SHA-256 Checksum | Download |
 | :--- | :--- | :---: | :--- | :---: |
-| **Windows Installer (Recommended)** | `BI_Antivirus_Windows_v1.1.0_Setup.exe` | 6.27 MB | `EBAE3C7C1F972BAB62D791C080ECBFE69701388FAAE8DF1E4339CDB21394F7DD` | [⬇️ Download Setup EXE](https://github.com/jitendersainik2006-ops/BI-Antivirus/releases/download/v1.1.0/BI_Antivirus_Windows_v1.1.0_Setup.exe) |
-| **Windows Portable Bundle** | `BI_Antivirus_Windows_v1.1.0_Portable.zip` | 4.18 MB | `252CB2EBBEEDE0C7DC64B6E592A3924145D1A7213CD09B7E44A53490F3E87DBA` | [⬇️ Download Portable ZIP](https://github.com/jitendersainik2006-ops/BI-Antivirus/releases/download/v1.1.0/BI_Antivirus_Windows_v1.1.0_Portable.zip) |
+| **Windows Installer (Recommended)** | `BI_Antivirus_Windows_v1.1.1_Setup.exe` | 6.27 MB | `912ED5FA1E4D5B532FF01E0C6EBA855ADB2ED30D03370FCA13C5C5BEC5A6EAF9` | [⬇️ Download Setup EXE](https://github.com/jitendersainik2006-ops/BI-Antivirus/releases/download/v1.1.1/BI_Antivirus_Windows_v1.1.1_Setup.exe) |
+| **Windows Portable Bundle** | `BI_Antivirus_Windows_v1.1.1_Portable.zip` | 4.19 MB | `F79A686A350AA6E93E81BE01A12562ADF2FB2A4CBE4842A5DC21B058A31508FD` | [⬇️ Download Portable ZIP](https://github.com/jitendersainik2006-ops/BI-Antivirus/releases/download/v1.1.1/BI_Antivirus_Windows_v1.1.1_Portable.zip) |
 | **Windows Setup Guide** | `WINDOWS_INSTALLATION.md` | — | — | [📄 View Guide](WINDOWS_INSTALLATION.md) |
 
 ---
 
-## 🤖 Android Downloads & Installation (v1.1.0)
+## 🤖 Android Downloads & Installation (v1.1.1 — Smart Scan + Rocket Boost)
 
 > **Android Package Only** — See [ANDROID_INSTALLATION.md](ANDROID_INSTALLATION.md) for APK install, permissions, and user-controlled scanning policy.
 
 | Package | File Name | Size | SHA-256 Checksum | Download |
 | :--- | :--- | :---: | :--- | :---: |
-| **Android Signed APK** | `BI_Antivirus_Android_v1.1.0.apk` | 2.42 MB | `61E684449E5FA07E237D466BE6EFD33637989681F39FABFCC93FF4988B650F3B` | [⬇️ Download APK](https://github.com/jitendersainik2006-ops/BI-Antivirus/releases/download/v1.1.0/BI_Antivirus_Android_v1.1.0.apk) |
+| **Android Signed APK** | `BI_Antivirus_Android_v1.1.1.apk` | 2.44 MB | `68658D1BBFB615888E2CD5A3414D0B5EE8CCB0CA7B459DC8CF15C7D18C131374` | [⬇️ Download APK](https://github.com/jitendersainik2006-ops/BI-Antivirus/releases/download/v1.1.1/BI_Antivirus_Android_v1.1.1.apk) |
 | **Android Install Guide** | `ANDROID_INSTALLATION.md` | — | — | [📄 View Guide](ANDROID_INSTALLATION.md) |
 
 > [!IMPORTANT]
-> **Cryptographic Verification**: Always verify downloaded files against the SHA-256 checksums listed above (or in `SHA256_MANIFEST_v1.1.0.txt`) prior to installation:
+> **Cryptographic Verification**: Always verify downloaded files against the SHA-256 checksums listed above (or in `SHA256_MANIFEST_v1.1.1.txt`) prior to installation:
 > ```powershell
-> (Get-FileHash -Path "BI_Antivirus_Windows_v1.1.0_Setup.exe" -Algorithm SHA256).Hash
+> (Get-FileHash -Path "BI_Antivirus_Windows_v1.1.1_Setup.exe" -Algorithm SHA256).Hash
 > ```
 
 ---

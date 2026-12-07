@@ -40,7 +40,8 @@ fun DashboardScreen(
     onHistoryClick: () -> Unit,
     onLicenseClick: () -> Unit,
     onSettingsClick: () -> Unit,
-    onWebShieldClick: () -> Unit = {}
+    onWebShieldClick: () -> Unit = {},
+    onRocketBoostClick: () -> Unit = {}
 ) {
     val scrollState = rememberScrollState()
     var showBreakdownDialog by remember { mutableStateOf(false) }
@@ -363,19 +364,40 @@ fun DashboardScreen(
             // Action Grid Row 5
             Row(modifier = Modifier.fillMaxWidth()) {
                 ActionCard(
+                    title = "Smart Scan + Boost",
+                    subtitle = "Health score & safe cleanup",
+                    icon = Icons.Default.RocketLaunch,
+                    modifier = Modifier.weight(1f),
+                    onClick = onRocketBoostClick
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+                ActionCard(
                     title = "Web & Scam Shield",
                     subtitle = "Phishing & link checker",
                     icon = Icons.Default.Language,
                     modifier = Modifier.weight(1f),
                     onClick = onWebShieldClick
                 )
-                Spacer(modifier = Modifier.width(12.dp))
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // Action Grid Row 6
+            Row(modifier = Modifier.fillMaxWidth()) {
                 ActionCard(
                     title = "Membership & Key",
                     subtitle = "Free / Premium license",
                     icon = Icons.Default.VerifiedUser,
                     modifier = Modifier.weight(1f),
                     onClick = onLicenseClick
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+                ActionCard(
+                    title = "Settings",
+                    subtitle = "Protection preferences",
+                    icon = Icons.Default.Settings,
+                    modifier = Modifier.weight(1f),
+                    onClick = onSettingsClick
                 )
             }
         }

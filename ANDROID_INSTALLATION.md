@@ -1,4 +1,4 @@
-# BI Antivirus v1.1.0 — Android Installation Guide
+# BI Antivirus v1.1.1 — Android Installation Guide
 
 ## System Requirements
 - **OS:** Android 8.0 (API 26) through Android 14+ (API 34)
@@ -7,15 +7,15 @@
 
 ---
 
-## Installing `BI_Antivirus_Android_v1.1.0.apk`
+## Installing `BI_Antivirus_Android_v1.1.1.apk`
 
-1. Download **`BI_Antivirus_Android_v1.1.0.apk`** directly on your Android phone (or transfer it from your PC) from the **Android Downloads** section of the v1.1.0 GitHub Release.
+1. Download **`BI_Antivirus_Android_v1.1.1.apk`** directly on your Android phone (or transfer it from your PC) from the **Android Downloads** section of the v1.1.1 GitHub Release.
 2. *(Optional PC verification via ADB):*
    ```powershell
-   (Get-FileHash -Path "BI_Antivirus_Android_v1.1.0.apk" -Algorithm SHA256).Hash
+   (Get-FileHash -Path "BI_Antivirus_Android_v1.1.1.apk" -Algorithm SHA256).Hash
    ```
 3. On your Android device, tap the downloaded APK file. If prompted, enable **Install unknown apps** for your browser or file manager, then tap **Install**.
-4. **Upgrading:** Installing a newer signed `BI_Antivirus_Android_v1.1.0.apk` updates the app in place while preserving your scan history, quarantine records, and license state.
+4. **Upgrading:** Installing a newer signed `BI_Antivirus_Android_v1.1.1.apk` updates the app in place while preserving your scan history, quarantine records, and license state.
 5. **Uninstalling:** Long-press the BI Antivirus app icon → **App info → Uninstall** (or via **Settings → Apps**).
 
 ---

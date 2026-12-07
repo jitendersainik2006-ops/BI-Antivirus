@@ -43,7 +43,8 @@ enum class CurrentScreen {
     PRIVACY,
     OEM_SHIELD,
     LICENSE,
-    WEB_SHIELD
+    WEB_SHIELD,
+    ROCKET_BOOST
 }
 
 class MainActivity : ComponentActivity() {
@@ -51,6 +52,20 @@ class MainActivity : ComponentActivity() {
     private val app by lazy { application as BIAntivirusApp }
     private val postureAuditor by lazy { DevicePostureAuditor(this) }
     private val webAuditor by lazy { com.biantivirus.security.core.WebReputationAuditor() }
+    private val smartScanEngine by lazy {
+        com.biantivirus.security.core.SmartScanEngine(
+            context = this,
+            appScannerEngine = app.appScannerEngine,
+            postureAuditor = postureAuditor
+        )
+    }
+
+    private var smartReport by mutableStateOf<com.biantivirus.security.core.SmartScanReport?>(null)
+    private var isSmartScanning by mutableStateOf(false)
+    private var isRocketBoosting by mutableStateOf(false)
+    private var smartProgressPercent by mutableIntStateOf(0)
+    private var smartProgressMessage by mutableStateOf("")
+    private var lastBoostResult by mutableStateOf<com.biantivirus.security.core.BoostResult?>(null)
 
     private var currentScreen by mutableStateOf(CurrentScreen.DASHBOARD)
     private var lastScanResult by mutableStateOf<ScanResult?>(null)
@@ -146,7 +161,8 @@ class MainActivity : ComponentActivity() {
                             currentScreen = CurrentScreen.LICENSE
                         },
                         onSettingsClick = { currentScreen = CurrentScreen.SETTINGS },
-                        onWebShieldClick = { currentScreen = CurrentScreen.WEB_SHIELD }
+                        onWebShieldClick = { currentScreen = CurrentScreen.WEB_SHIELD },
+                        onRocketBoostClick = { currentScreen = CurrentScreen.ROCKET_BOOST }
                     )
 
                     CurrentScreen.SCANNER -> ScannerScreen(
@@ -250,6 +266,24 @@ class MainActivity : ComponentActivity() {
 
                     CurrentScreen.WEB_SHIELD -> WebShieldScreen(
                         auditor = webAuditor,
+                        onBackClick = { currentScreen = CurrentScreen.DASHBOARD }
+                    )
+
+                    CurrentScreen.ROCKET_BOOST -> RocketBoostScreen(
+                        report = smartReport,
+                        isScanning = isSmartScanning,
+                        isBoosting = isRocketBoosting,
+                        progressPercent = smartProgressPercent,
+                        progressMessage = smartProgressMessage,
+                        boostPreview = smartReport?.let { smartScanEngine.previewBoostPlan(it.issues) },
+                        lastBoostResult = lastBoostResult,
+                        onStartSmartScan = { startSmartScan() },
+                        onStopSmartScan = {
+                            smartScanEngine.cancelScan()
+                            isSmartScanning = false
+                        },
+                        onConfirmRocketBoost = { runRocketBoost() },
+                        onIssueActionClick = { issue -> handleSmartIssueAction(issue) },
                         onBackClick = { currentScreen = CurrentScreen.DASHBOARD }
                     )
                 }
@@ -560,6 +594,89 @@ class MainActivity : ComponentActivity() {
                 startActivity(fallbackIntent)
             } catch (e: Exception) {
                 Toast.makeText(this, "Cannot prompt uninstall: ${e.message}", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun startSmartScan() {
+        val (allowed, reason) = app.licenseManager.canPerformScan(isDeepScan = false)
+        if (!allowed) {
+            Toast.makeText(this, reason, Toast.LENGTH_LONG).show()
+            licenseSummary = app.licenseManager.getStatusSummary()
+            currentScreen = CurrentScreen.LICENSE
+            return
+        }
+        if (isSmartScanning) return
+        isSmartScanning = true
+        lastBoostResult = null
+        smartProgressPercent = 0
+        smartProgressMessage = "Starting user-initiated Smart Scan..."
+        app.licenseManager.recordScanPerformed(isDeepScan = false)
+        licenseSummary = app.licenseManager.getStatusSummary()
+
+        lifecycleScope.launch(Dispatchers.IO) {
+            val res = smartScanEngine.runSmartScan { pct, msg ->
+                lifecycleScope.launch(Dispatchers.Main) {
+                    smartProgressPercent = pct
+                    smartProgressMessage = msg
+                }
+            }
+            withContext(Dispatchers.Main) {
+                smartReport = res
+                isSmartScanning = false
+                refreshSecurityScore()
+            }
+        }
+    }
+
+    private fun runRocketBoost() {
+        val current = smartReport ?: return
+        if (isRocketBoosting) return
+        isRocketBoosting = true
+        smartProgressPercent = 40
+        smartProgressMessage = "Applying safe Rocket Boost cleanup..."
+
+        lifecycleScope.launch(Dispatchers.IO) {
+            val (updatedIssues, result) = smartScanEngine.applyRocketBoost(current.issues, confirmed = true)
+            withContext(Dispatchers.Main) {
+                smartReport = current.copy(
+                    issues = updatedIssues,
+                    healthScore = result.newHealthScore,
+                    cacheBytesReclaimable = 0L,
+                    cacheFilesCount = 0
+                )
+                lastBoostResult = result
+                smartProgressPercent = 100
+                smartProgressMessage = "Rocket Boost finished."
+                isRocketBoosting = false
+            }
+        }
+    }
+
+    private fun handleSmartIssueAction(issue: com.biantivirus.security.core.SmartScanIssue) {
+        when (issue.fixAction) {
+            com.biantivirus.security.core.SmartFixAction.CLEAN_APP_CACHE -> runRocketBoost()
+            com.biantivirus.security.core.SmartFixAction.UNINSTALL_APP -> {
+                issue.packageName?.let { pkg ->
+                    startActivity(app.privacyAuditor.createAppDetailsIntent(pkg))
+                }
+            }
+            com.biantivirus.security.core.SmartFixAction.OPEN_SECURITY_SETTINGS -> {
+                try {
+                    startActivity(Intent(android.provider.Settings.ACTION_SECURITY_SETTINGS))
+                } catch (_: Exception) {
+                    startActivity(Intent(android.provider.Settings.ACTION_SETTINGS))
+                }
+            }
+            com.biantivirus.security.core.SmartFixAction.OPEN_STORAGE_SETTINGS -> {
+                try {
+                    startActivity(Intent(android.provider.Settings.ACTION_INTERNAL_STORAGE_SETTINGS))
+                } catch (_: Exception) {
+                    startActivity(Intent(android.provider.Settings.ACTION_SETTINGS))
+                }
+            }
+            com.biantivirus.security.core.SmartFixAction.MANUAL_ONLY -> {
+                Toast.makeText(this, issue.recommendation, Toast.LENGTH_LONG).show()
             }
         }
     }
