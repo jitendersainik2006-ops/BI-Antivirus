@@ -7,6 +7,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -51,7 +52,7 @@ fun QuarantineScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(onClick = onBackClick) {
-                    Icon(Icons.Default.ArrowBack, contentDescription = "Back", tint = GoldAccent)
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = GoldAccent)
                 }
             Spacer(modifier = Modifier.width(8.dp))
             Text(
@@ -144,7 +145,7 @@ fun QuarantineScreen(
                             }
 
                             Spacer(modifier = Modifier.height(8.dp))
-                            Divider(color = BorderSubtle)
+                            HorizontalDivider(color = BorderSubtle)
                             Spacer(modifier = Modifier.height(8.dp))
 
                             Text(

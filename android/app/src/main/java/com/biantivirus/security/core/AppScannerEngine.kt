@@ -13,6 +13,7 @@ import java.io.File
 import java.io.FileInputStream
 import java.security.MessageDigest
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 
 data class InstalledAppThreat(
     val packageName: String,
@@ -66,10 +67,19 @@ class AppScannerEngine(
         "android.permission.PROCESS_OUTGOING_CALLS"
     )
 
+    private val cancelRequested = AtomicBoolean(false)
+
+    fun cancelScan() {
+        cancelRequested.set(true)
+    }
+
+    fun isScanCancelled(): Boolean = cancelRequested.get()
+
     fun scanAllApps(
         includeSystemApps: Boolean = false,
         onProgress: ((AppScanProgress) -> Unit)? = null
     ): List<InstalledAppThreat> {
+        cancelRequested.set(false)
         val ctx = context ?: return emptyList()
         val pm = ctx.packageManager
         val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -97,7 +107,7 @@ class AppScannerEngine(
         val results = mutableListOf<InstalledAppThreat>()
 
         for (pkg in targetPackages) {
-            if (Thread.currentThread().isInterrupted) {
+            if (Thread.currentThread().isInterrupted || cancelRequested.get()) {
                 break
             }
             val appInfo = pkg.applicationInfo ?: continue
@@ -241,6 +251,32 @@ class AppScannerEngine(
             reason = "Application requests ${suspiciousPerms.size} high-risk permissions without matching a specific known malware family. User review recommended before granting runtime privileges."
         }
 
+        // 3. App Update Security Checks (Installer Source, Debuggable Flag, Target SDK)
+        val isDebuggable = (appInfo?.flags?.and(ApplicationInfo.FLAG_DEBUGGABLE) ?: 0) != 0
+        val targetSdk = appInfo?.targetSdkVersion ?: 34
+        val installerPkg = getInstallerPackage(pkg.packageName)
+
+        if (!isSystem && isDebuggable) {
+            matchedRules.add("UPDATE_SEC:DEBUGGABLE_APK")
+            if (verdict == ScanVerdict.CLEAN) {
+                verdict = ScanVerdict.SUSPICIOUS
+                threatName = "Security.DebuggableBuild"
+                threatFamily = "UpdateIntegrity"
+                severity = ThreatSeverity.MEDIUM
+                confidence = 55
+                reason = "Application is built with FLAG_DEBUGGABLE enabled, which weakens runtime isolation and update integrity."
+            }
+        }
+        if (!isSystem && targetSdk in 1..27) {
+            matchedRules.add("UPDATE_SEC:OUTDATED_TARGET_SDK ($targetSdk)")
+            if (verdict == ScanVerdict.CLEAN) {
+                reason = "$reason Note: targets older Android SDK $targetSdk."
+            }
+        }
+        if (!isSystem && installerPkg == null && context != null) {
+            matchedRules.add("UPDATE_SEC:UNKNOWN_INSTALL_SOURCE")
+        }
+
         val result = InstalledAppThreat(
             packageName = pkg.packageName,
             appName = appName,
@@ -303,5 +339,19 @@ class AppScannerEngine(
                 matchedRules = threat.matchedRules
             )
         )
+    }
+
+    private fun getInstallerPackage(packageName: String): String? {
+        val pm = context?.packageManager ?: return null
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                pm.getInstallSourceInfo(packageName).installingPackageName
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getInstallerPackageName(packageName)
+            }
+        } catch (_: Exception) {
+            null
+        }
     }
 }

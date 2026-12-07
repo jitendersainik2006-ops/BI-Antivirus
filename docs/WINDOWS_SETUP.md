@@ -1,7 +1,8 @@
-# BI Antivirus Enterprise — Windows Verification & Setup Guide
+# BI Antivirus Enterprise v1.1.0 — Windows Setup, User & Verification Guide
 
-## Overview
-**BI Antivirus Enterprise for Windows** is a native endpoint protection and threat detection application engineered for Windows 10 and 11 (x64). It features high-speed heuristic scanning, multi-threaded signature matching, real-time directory watchdog monitoring, PE file anomaly analysis, memory-based threat pattern matching, and an isolated encrypted quarantine vault.
+**Black Intel Cyber Defense Platform**  
+**Canonical Location:** `D:\BI-Antivirus`  
+**Version:** v1.1.0 (Python 3.12 x64 / Windows 10 & 11)
 
 ---
 
@@ -12,102 +13,69 @@
 | **Operating System** | Windows 10 (64-bit) or Windows 11 (64-bit) |
 | **Processor Architecture** | x64 (AMD64 / Intel 64) |
 | **Python Runtime** | Python 3.10, 3.11, or 3.12 (64-bit) |
-| **RAM** | Minimum 4 GB (8 GB recommended) |
+| **External Dependencies** | `psutil>=5.9.0` (standard library `tkinter`, `sqlite3`, `ctypes`, `winreg` used for core) |
 | **Disk Space** | 250 MB free space on `D:` drive |
-| **User Privileges** | Standard User (Administrator not required for scanning) |
+| **User Privileges** | Standard User for scanning/vault; Administrator for Host Firewall injection & WinRE `reagentc` |
 
 ---
 
-## 2. Directory Layout
+## 2. Windows Installation & Launch
 
-The canonical installation directory is:
-```text
-D:\bit defender\
-├── bi_antivirus/             # Core Python security engines and GUI
-│   ├── core/                 # Scanner, detector, and heuristic logic
-│   ├── database/             # SQLite signature store and cache
-│   ├── gui/                  # CustomTkinter Black & Gold desktop interface
-│   ├── quarantine/           # AES-256 encrypted vault implementation
-│   ├── realtime/             # Directory watchdog and event monitor
-│   └── tests/                # 44 test suites (276 tests)
-├── data/                     # Signatures database and quarantine vault
-├── docs/                     # Setup, architecture, and feature documentation
-├── scripts/                  # Cross-platform test runner and build tools
-├── shared/                   # Cross-platform signatures, schemas, test vectors
-├── launch_gui.py             # Desktop GUI launcher
-└── run_tests.py              # Automated 276-test validation runner
-```
+1. **Portable Package:** Extract `BI_Antivirus_Enterprise_v1.1.0_Portable.zip` to a folder on `D:`.
+2. **Environment Setup:** Run `setup_windows.bat` to verify Python 3.12, install `psutil`, and initialize `D:`-drive SQLite databases (`signatures.db`, `history.db`, `quarantine.db`).
+3. **Launchers:**
+   - **Desktop GUI:** Double-click `Launch_BIAntivirus.vbs` (or run `run_gui.bat` / `python main.py`).
+   - **CLI Mode:** Run `run_cli.bat` or `python main.py <command>`.
+   - **Safe Mode / Console:** `Launch_BIAntivirus.bat`.
 
 ---
 
-## 3. Independent Verification Instructions for Sir
+## 3. Windows Security Features (v1.1.0)
 
-Sir can independently verify the health and integrity of BI Antivirus on any Windows system using the following steps:
-
-### Step 1: Open PowerShell or Command Prompt
-Navigate to the project root on `D:` drive:
-```powershell
-cd "D:\bit defender"
-```
-
-### Step 2: Run the Comprehensive Windows Automated Test Suite
-Execute the verified test runner to run all 276 automated unit and integration tests across 44 suites:
-```powershell
-python run_tests.py
-```
-**Expected Output:**
-```text
-======================================================================
-      BI ANTIVIRUS - AUTOMATED VALIDATION TEST SUITE
-======================================================================
-...
-Ran 276 tests in ~95s
-OK
-Overall Status: SUCCESS (ALL TESTS PASSED)
-======================================================================
-```
-
-### Step 3: Run the 8-Stage Cross-Platform Verification Suite
-Verify shared signature synchronization, schemas, test vectors, and mobile architectures:
-```powershell
-python scripts/test_cross_platform.py
-```
-**Expected Output:**
-```text
-===========================================================================
-BI ANTIVIRUS ENTERPRISE - COMPREHENSIVE CROSS-PLATFORM VERIFICATION SUITE
-Platforms: Windows 10/11 x64 | Android (API 26-34) | iOS (16.0+)
-===========================================================================
-[1/8] Verifying Shared Threat Signatures Parity...
-[2/8] Validating Shared JSON Schemas...
-[3/8] Testing Test Vectors Against Mobile Detection Engine...
-[4/8] Testing Magic Byte Header and Extension Spoofing Detection...
-[5/8] Testing Quarantine Cryptographic Integrity & Overwrite Safety...
-[6/8] Auditing Android Native Architecture and Codebase...
-[7/8] Auditing iOS Native Architecture and Codebase...
-[8/8] Executing Windows Baseline Regression Test (276 Tests)...
-===========================================================================
-ALL 8 VERIFICATION AND REGRESSION STAGES PASSED (100% SUCCESS)!
-===========================================================================
-```
-
-### Step 4: Launch the Desktop Graphical Interface
-Launch the interactive Black & Gold desktop security center:
-```powershell
-python launch_gui.py
-```
-- Verify the **System Security Status** displays **Protected** with Cyber Dark & Gold aesthetics.
-- Execute a **Quick Scan** or **Custom File Scan** against `shared/test_vectors/`.
-- Review the **Quarantine Vault** and **Scan History**.
+1. **Quick Scan:** Scans critical user hotspots (Downloads, Desktop, Startup folders, User/System Temp, and test fixtures).
+2. **System Scan (`scan_full`):** Safely enumerates accessible fixed local drives (`DRIVE_FIXED`), user libraries, `ProgramData` startup, and `Windows\Temp`, reporting inaccessible/protected files honestly without silent skipping.
+3. **Custom Scan:** Scans any user-selected file, folder, or drive with path validation and instant cancellation (`Stop Scan`).
+4. **Vulnerability Scan:** Read-only Windows security posture audit (`VulnerabilityAuditor`) checking UAC (`EnableLUA`), SMBv1, RDP/NLA, and Windows Defender Firewall profiles, accessible directly in **Scan Center -> Vulnerability Scan** and `python main.py vulnerability`.
+5. **Scheduled Scan:** Automated background `ScanScheduler` supporting **Daily**, **Weekly**, and **Monthly** schedules with missed-schedule catch-up and duplicate-execution prevention.
+6. **Right-Click Explorer Scan:** Safe user-scoped (`HKCU\Software\Classes\*\shell\BIAntivirusScan` and `Directory\shell\BIAntivirusScan`) context menu integration configurable in **Settings -> General & Protection**. Validates target paths before launching a single-target scan (`main.py --scan-path "%1"`).
+7. **Rescue Environment:** Inspects Windows Recovery Environment (`reagentc /info`), lists removable USB drives, and prepares an explicit-confirmation offline rescue bundle (`Run_Offline_Rescue_Scan.bat` + `signatures.db` + `README_RESCUE.txt`) for Safe Mode / WinRE command-line scanning.
 
 ---
 
-## 4. Safe Test Vectors for Verification
+## 4. Free vs. Premium Membership & Activation
 
-All testing should be conducted strictly with the harmless test vectors located in `shared/test_vectors/`:
+| Capability | Free Edition | Premium Edition |
+| :--- | :--- | :--- |
+| **On-Demand Scan Quota** | 5 scans / day (midnight reset) | Unlimited |
+| **Quick, System & Custom Scan** | Included (within daily quota) | Included (unlimited) |
+| **Deep Scan (PE & Ransomware Heuristics)** | Locked | Unlocked |
+| **Encrypted Quarantine & Vulnerability Audit** | Included | Included |
 
-1. `clean_document.txt`: Harmless text file. (Expected: `CLEAN`)
-2. `suspicious_double_extension.pdf.apk`: Double extension simulation. (Expected: `SUSPICIOUS`)
-3. `high_entropy_packed_sample.bin`: High Shannon entropy ($H \ge 7.2$). (Expected: `SUSPICIOUS`)
-4. `corrupted_truncated_sample.bin`: Truncated input. (Expected: Handled safely)
-5. `unsupported_format.xyz`: Arbitrary format. (Expected: Handled safely)
+- **Cryptographic Activation:** Only RSA-2048 signed `BI-LIC-V2.<payload>.<signature>` tokens are accepted. Unsigned legacy `BI-PREM-*` / `BI-ENTP-*` keys are strictly rejected.
+- **Subscription Lifecycle:** Activation dates (`activated_at`), expiry dates (`expires_at`), remaining duration, automatic runtime expiry/downgrade, and full **Membership History** are tracked in `data/license_entitlement.json`.
+- **Payment Verification:** Online receipt verification (`PaymentVerificationClient`) requires an HTTPS `BI_PAYMENT_VERIFY_URL` backend; in offline builds it remains in a clearly labelled `INTEGRATION_READY` state and never unlocks Premium on a client-side button click.
+
+---
+
+## 5. Capabilities, Limitations & Troubleshooting
+
+- **User-Mode vs. Kernel Minifilter:** BI Antivirus operates in Windows user space (no WHQL/EV-signed kernel minifilter driver). Locked OS files are counted and reported as inaccessible rather than falsely marked clean.
+- **Rescue Environment Limitations:** The offline rescue bundle runs in Windows Safe Mode or WinRE Command Prompt (where Python 3.10+ is available). It does **not** alter BCD boot configuration, partition tables, or perform pre-boot UEFI/firmware rootkit removal.
+- **WinRE Elevation:** Querying `reagentc /info` without Administrator rights reports `REQUIRES_ELEVATION` honestly.
+- **Troubleshooting:** If the GUI fails to start, run `Launch_BIAntivirus.bat` or check `logs/bi_security.log` on `D:`.
+
+---
+
+## 6. Build & Automated Testing
+
+- **Run Full Windows Test Suite (306 tests):**
+  ```powershell
+  cd "D:\BI-Antivirus"
+  python run_tests.py
+  ```
+- **Build Portable ZIP Package:**
+  ```powershell
+  python scripts/package_portable_v110.py
+  ```
+  Outputs to `build/staging_portable/BI_Antivirus_Enterprise_v1.1.0_Portable.zip`.
+- **Installer (`installer_script.iss`):** Requires Inno Setup 6 (`ISCC.exe`) if compiling a new `.exe` setup binary.

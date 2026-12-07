@@ -59,14 +59,19 @@ class TestLicensingSystem(unittest.TestCase):
         self.assertFalse(self.mgr.is_premium())
         self.assertEqual(self.mgr.get_remaining_scans(), 5)
 
-    def test_02_legacy_license_key_validation(self):
-        """Verify legacy developer key format validation passes."""
+    def test_02_legacy_unsigned_keys_rejected(self):
+        """Verify unsigned legacy BI-PREM/BI-ENTP keys are strictly rejected in production."""
         key = generate_license_key("PREMIUM")
         self.assertTrue(key.startswith("BI-PREM-7170-"))
 
         is_valid, tier, msg = validate_license_key(key)
-        self.assertTrue(is_valid)
-        self.assertEqual(tier, EDITION_PREMIUM)
+        self.assertFalse(is_valid)
+        self.assertEqual(tier, "")
+        self.assertIn("bi-lic-v2", msg.lower())
+
+        ok, act_msg = self.mgr.activate(key)
+        self.assertFalse(ok)
+        self.assertFalse(self.mgr.is_premium())
 
     def test_03_invalid_license_key_rejected(self):
         """Verify malformed keys fail validation."""
@@ -77,9 +82,12 @@ class TestLicensingSystem(unittest.TestCase):
         self.assertFalse(is_valid)
 
     def test_04_activate_and_deactivate_premium(self):
-        """Verify successful activation unlocks Premium and deactivation reverts to Free."""
-        key = generate_license_key("PREMIUM")
-        ok, msg = self.mgr.activate(key)
+        """Verify signed BI-LIC-V2 activation unlocks Premium and deactivation reverts to Free."""
+        if issue_license is None:
+            self.skipTest("Issuer CLI module not available in this environment")
+
+        token = issue_license(tier="PREMIUM", validity_days=365, issued_to="Activation Test")
+        ok, msg = self.mgr.activate(token)
         self.assertTrue(ok)
         self.assertEqual(self.mgr.get_edition(), EDITION_PREMIUM)
         self.assertTrue(self.mgr.is_premium())
@@ -238,6 +246,34 @@ class TestLicensingSystem(unittest.TestCase):
         self.assertTrue(restarted_mgr.is_premium())
         self.assertEqual(restarted_mgr.get_remaining_scans(), -1)
         self.assertFalse(restarted_mgr._state.get("tamper_detected"))
+
+    def test_13_runtime_automatic_expiry_and_history(self):
+        """Verify active Premium automatically downgrades when expires_at passes and logs history."""
+        if issue_license is None:
+            self.skipTest("Issuer CLI module not available in this environment")
+
+        token = issue_license(tier="PREMIUM", validity_days=30, issued_to="Expiry Test")
+        ok, _ = self.mgr.activate(token)
+        self.assertTrue(ok)
+        self.assertTrue(self.mgr.is_premium())
+        self.assertEqual(self.mgr.get_status_summary()["plan_type"], "MONTHLY")
+
+        # Simulate time passing beyond expires_at
+        self.mgr._state["expires_at"] = int(time.time()) - 10
+        self.assertFalse(self.mgr.is_premium())
+        self.assertEqual(self.mgr.get_edition(), EDITION_FREE)
+
+        events = [h["event"] for h in self.mgr.get_membership_history()]
+        self.assertIn("ACTIVATED", events)
+        self.assertIn("EXPIRED", events)
+
+    def test_14_payment_verification_integration_ready_never_bypasses(self):
+        """Verify payment client never unlocks Premium offline without server verification."""
+        res = self.mgr.payment_client.verify_receipt("monthly", "ORDER-12345")
+        self.assertFalse(res["verified"])
+        self.assertEqual(res["status"], "INTEGRATION_READY")
+        self.assertIsNone(res["license_token"])
+        self.assertFalse(self.mgr.is_premium())
 
 
 if __name__ == "__main__":

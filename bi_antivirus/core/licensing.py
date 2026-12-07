@@ -154,7 +154,25 @@ def validate_license_token(token: str) -> Tuple[bool, str, Dict[str, Any], str]:
         return False, "", payload, f"License tier '{tier}' does not grant Premium access."
 
     expires_at = payload.get("expires_at", 0)
+    issued_at = payload.get("issued_at", 0)
     now = int(time.time())
+
+    # Validate timestamps safely (guard against malformed/non-numeric or future-dated anomalies)
+    try:
+        if expires_at is not None and expires_at != 0:
+            expires_at = int(expires_at)
+            if expires_at < 0:
+                return False, tier, payload, "Invalid license expiration timestamp."
+        if issued_at is not None and issued_at != 0:
+            issued_at = int(issued_at)
+            # Allow up to 24h clock skew for newly issued tokens
+            if issued_at > now + 86400:
+                return False, tier, payload, "System clock anomaly or future-dated license token."
+            if expires_at and expires_at > 0 and expires_at < issued_at:
+                return False, tier, payload, "Malformed license: expiration precedes issue date."
+    except (TypeError, ValueError):
+        return False, tier, payload, "Malformed license timestamp fields."
+
     if expires_at and expires_at > 0 and now > expires_at:
         exp_date = datetime.datetime.fromtimestamp(expires_at).strftime("%Y-%m-%d")
         return False, tier, payload, f"License expired on {exp_date}."
@@ -165,62 +183,168 @@ def validate_license_token(token: str) -> Tuple[bool, str, Dict[str, Any], str]:
 
 def validate_license_key(key: str) -> Tuple[bool, str, str]:
     """
-    Unified license validator supporting:
-      1. Asymmetric RSA-2048 signed tokens (`BI-LIC-V2...`) [Production standard]
-      2. Legacy developer/demo keys (`BI-PREM-XXXX-XXXX-XXXX-XXXX`) [Backward compatibility]
+    Production cryptographic license validator.
+    Enforces asymmetric RSA-2048 signed tokens (`BI-LIC-V2.<payload>.<signature>`).
+    Unsigned legacy `BI-PREM-*` / `BI-ENTP-*` keys are strictly rejected.
     Returns: (is_valid: bool, tier: str, message: str)
     """
     if not key or not isinstance(key, str):
-        return False, "", "Empty or invalid license key string."
+        return False, "", "Empty or invalid license token string."
 
-    clean_key = key.strip()
-
-    # Priority 1: Asymmetric RSA-2048 signed license token
-    if clean_key.startswith("BI-LIC-V2."):
-        ok, tier, _, msg = validate_license_token(clean_key)
+    clean_token = key.strip()
+    if clean_token.startswith("BI-LIC-V2."):
+        ok, tier, _, msg = validate_license_token(clean_token)
         return ok, tier, msg
 
-    # Priority 2: Structured format (Legacy developer/demo keys)
-    clean_upper = clean_key.upper()
+    clean_upper = clean_token.upper()
     if clean_upper.startswith("BI-PREM-") or clean_upper.startswith("BI-ENTP-"):
-        parts = clean_upper.split("-")
-        if len(parts) == 6:
-            tier = EDITION_PREMIUM if parts[1] == "PREM" else "ENTERPRISE"
-            # Verify blocks are 4 alphanumeric chars
-            for b in parts[2:]:
-                if len(b) != 4 or not b.isalnum():
-                    return False, "", "Each license block must contain exactly 4 alphanumeric characters."
-            return True, tier, f"Valid developer {tier} license."
+        return False, "", (
+            "Unsigned legacy license keys are no longer accepted. "
+            "Please enter a cryptographically signed BI-LIC-V2 license token."
+        )
 
-    return False, "", "Invalid license format. Expected BI-LIC-V2 token or valid license key."
+    return False, "", "Invalid license format. Expected a signed BI-LIC-V2.<payload>.<signature> token."
 
 
 def generate_license_key(tier: str = "PREMIUM", seed: Optional[str] = None) -> str:
-    """Generate a clean developer/demo key string for backward-compatible test fixtures."""
+    """Deprecated unsigned key format helper (kept only for negative-test fixture generation)."""
     prefix = "BI-PREM" if tier.upper() == "PREMIUM" else "BI-ENTP"
     rnd = (hashlib.sha256(seed.encode()).hexdigest() if seed else os.urandom(8).hex()).upper()
     return f"{prefix}-7170-{rnd[:4]}-{rnd[4:8]}-CAFE"
 
 
+class PaymentVerificationClient:
+    """
+    Server-side payment receipt verification contract.
+    Never unlocks Premium based on a client-side UI event or unverified receipt.
+    Requires a configured trusted verification endpoint (BI_PAYMENT_VERIFY_URL)
+    that returns a cryptographically signed BI-LIC-V2.* token upon verified payment.
+    """
+
+    def __init__(self, endpoint_url: Optional[str] = None):
+        self.endpoint_url = (endpoint_url or os.environ.get("BI_PAYMENT_VERIFY_URL", "")).strip()
+
+    def is_configured(self) -> bool:
+        return bool(self.endpoint_url and self.endpoint_url.startswith("https://"))
+
+    def verify_receipt(self, plan_id: str, receipt_id: str) -> Dict[str, Any]:
+        """
+        Verify a payment receipt with the trusted backend.
+        Returns a structured result dict; never fabricates payment success.
+        """
+        plan_clean = (plan_id or "").strip().lower()
+        if plan_clean not in ("monthly", "yearly"):
+            return {
+                "status": "INVALID_PLAN",
+                "verified": False,
+                "message": "Invalid subscription plan. Select 'monthly' or 'yearly'.",
+                "license_token": None,
+            }
+
+        if not self.is_configured():
+            return {
+                "status": "INTEGRATION_READY",
+                "verified": False,
+                "message": (
+                    "Online payment verification backend is not configured in this offline build "
+                    "(set HTTPS BI_PAYMENT_VERIFY_URL to enable server-side receipt verification). "
+                    "Please activate using an official RSA-2048 signed BI-LIC-V2 license token."
+                ),
+                "license_token": None,
+            }
+
+        if not receipt_id or not receipt_id.strip():
+            return {
+                "status": "MISSING_RECEIPT",
+                "verified": False,
+                "message": "A valid payment receipt or order reference is required.",
+                "license_token": None,
+            }
+
+        try:
+            import urllib.request
+            req = urllib.request.Request(
+                self.endpoint_url,
+                data=json.dumps({"plan_id": plan_clean, "receipt_id": receipt_id.strip()}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                body = json.loads(resp.read().decode("utf-8"))
+                token = body.get("license_token")
+                if body.get("verified") and token:
+                    return {
+                        "status": "VERIFIED",
+                        "verified": True,
+                        "message": body.get("message", "Payment receipt verified by server."),
+                        "license_token": token,
+                    }
+                return {
+                    "status": "REJECTED",
+                    "verified": False,
+                    "message": body.get("message", "Server rejected payment receipt."),
+                    "license_token": None,
+                }
+        except Exception as e:
+            return {
+                "status": "BACKEND_UNAVAILABLE",
+                "verified": False,
+                "message": f"Unable to reach payment verification server: {e}",
+                "license_token": None,
+            }
+
+
 class LicenseManager:
     """
-    Manages edition state, daily scan usage counters, and tamper-resistant local cache.
+    Manages edition state, subscription start/expiry lifecycle, membership history,
+    daily scan usage counters, and tamper-resistant local cache.
     Re-verifies asymmetric cryptographic signatures on all stored entitlements.
     """
 
     def __init__(self, entitlement_path: Optional[Path] = None):
         self.entitlement_path = entitlement_path or LICENSE_ENTITLEMENT_PATH
+        self.payment_client = PaymentVerificationClient()
         self._state: Dict[str, Any] = {
             "edition": EDITION_FREE,
             "license_key": None,
+            "license_id": None,
+            "issued_to": None,
+            "plan_type": "FREE",
             "activated_at": None,
             "expires_at": None,
             "scans_used_today": 0,
             "last_reset_date": datetime.date.today().isoformat(),
             "max_free_scans_per_day": DEFAULT_MAX_FREE_SCANS_PER_DAY,
             "tamper_detected": False,
+            "membership_history": [],
         }
         self.load_entitlement()
+
+    def _append_history(self, event: str, edition: str, details: str, license_id: Optional[str] = None, expires_at: Optional[int] = None) -> None:
+        history = self._state.setdefault("membership_history", [])
+        history.append({
+            "timestamp": time.time(),
+            "date": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            "event": event,
+            "edition": edition,
+            "license_id": license_id,
+            "expires_at": expires_at,
+            "details": details,
+        })
+        if len(history) > 50:
+            self._state["membership_history"] = history[-50:]
+
+    @staticmethod
+    def _infer_plan_type(issued_at: Optional[int], expires_at: Optional[int]) -> str:
+        if not expires_at or expires_at <= 0:
+            return "PERPETUAL"
+        base = issued_at if (issued_at and issued_at > 0) else int(time.time())
+        days = max(0, (expires_at - base) / 86400.0)
+        if days <= 45:
+            return "MONTHLY"
+        if days >= 300:
+            return "YEARLY"
+        return f"{int(round(days))}-DAY"
 
     def load_entitlement(self) -> None:
         """Load and cryptographically verify the local entitlement file."""
@@ -236,37 +360,69 @@ class LicenseManager:
             with open(self.entitlement_path, "r", encoding="utf-8") as f:
                 data = json.load(f)
 
+            history = data.get("membership_history", [])
+            if isinstance(history, list):
+                self._state["membership_history"] = history[-50:]
+
             active_key = data.get("license_key")
             stored_edition = data.get("edition", EDITION_FREE)
 
-            # Security verification: If stored as Premium, re-verify the license token
+            # Security verification: If stored as Premium, re-verify the RSA-2048 token
             if stored_edition in (EDITION_PREMIUM, "ENTERPRISE"):
-                if not active_key:
+                if not active_key or not str(active_key).strip().startswith("BI-LIC-V2."):
                     self._state["edition"] = EDITION_FREE
                     self._state["license_key"] = None
+                    self._state["license_id"] = None
+                    self._state["issued_to"] = None
+                    self._state["plan_type"] = "FREE"
+                    self._state["activated_at"] = None
+                    self._state["expires_at"] = None
                     self._state["tamper_detected"] = True
+                    self._append_history("TAMPER_REVERT", EDITION_FREE, "Unsigned or missing license token detected on load.")
                     self._check_daily_reset()
                     self.save_entitlement()
                     return
 
-                is_valid, tier, _ = validate_license_key(active_key)
+                is_valid, tier, payload, msg = validate_license_token(active_key)
                 if not is_valid:
                     # Tamper detected or license invalid/expired: revert to Free safely
+                    is_expired = "expired" in msg.lower()
                     self._state["edition"] = EDITION_FREE
                     self._state["license_key"] = None
-                    self._state["tamper_detected"] = True
+                    self._state["license_id"] = None
+                    self._state["issued_to"] = None
+                    self._state["plan_type"] = "FREE"
+                    self._state["activated_at"] = None
+                    self._state["expires_at"] = None
+                    self._state["tamper_detected"] = not is_expired
+                    self._append_history(
+                        "EXPIRED" if is_expired else "TAMPER_REVERT",
+                        EDITION_FREE,
+                        msg,
+                        license_id=payload.get("license_id") if isinstance(payload, dict) else None,
+                    )
                     self._check_daily_reset()
                     self.save_entitlement()
                     return
 
+                exp_val = payload.get("expires_at")
+                iss_val = payload.get("issued_at")
                 self._state["edition"] = tier
                 self._state["license_key"] = active_key
-                self._state["activated_at"] = data.get("activated_at")
-                self._state["expires_at"] = data.get("expires_at")
+                self._state["license_id"] = payload.get("license_id")
+                self._state["issued_to"] = payload.get("issued_to", "Registered Endpoint")
+                self._state["plan_type"] = self._infer_plan_type(iss_val, exp_val)
+                self._state["activated_at"] = data.get("activated_at") or iss_val or time.time()
+                self._state["expires_at"] = int(exp_val) if exp_val else None
                 self._state["tamper_detected"] = False
             else:
                 self._state["edition"] = EDITION_FREE
                 self._state["license_key"] = None
+                self._state["license_id"] = None
+                self._state["issued_to"] = None
+                self._state["plan_type"] = "FREE"
+                self._state["activated_at"] = None
+                self._state["expires_at"] = None
                 self._state["tamper_detected"] = False
 
             # Restore daily scan usage with validation
@@ -275,21 +431,26 @@ class LicenseManager:
             self._check_daily_reset()
         except Exception:
             self._state["edition"] = EDITION_FREE
+            self._state["license_key"] = None
             self._state["tamper_detected"] = True
             self._check_daily_reset()
             self.save_entitlement()
 
     def save_entitlement(self) -> bool:
-        """Persist current entitlement state to disk."""
+        """Persist current entitlement state and membership history to disk."""
         try:
             payload = {
                 "edition": self._state["edition"],
                 "license_key": self._state["license_key"],
+                "license_id": self._state.get("license_id"),
+                "issued_to": self._state.get("issued_to"),
+                "plan_type": self._state.get("plan_type", "FREE"),
                 "activated_at": self._state["activated_at"],
                 "expires_at": self._state["expires_at"],
                 "scans_used_today": self._state["scans_used_today"],
                 "last_reset_date": self._state["last_reset_date"],
                 "max_free_scans_per_day": self._state["max_free_scans_per_day"],
+                "membership_history": self._state.get("membership_history", []),
                 "updated_at": time.time(),
             }
 
@@ -300,20 +461,46 @@ class LicenseManager:
         except Exception:
             return False
 
+    def _check_subscription_expiry(self) -> None:
+        """Automatically downgrade active Premium subscription if expires_at has passed."""
+        if self._state.get("edition") in (EDITION_PREMIUM, "ENTERPRISE"):
+            expires_at = self._state.get("expires_at")
+            if expires_at is not None and expires_at > 0 and time.time() > expires_at:
+                exp_date = datetime.datetime.fromtimestamp(expires_at).strftime("%Y-%m-%d")
+                old_id = self._state.get("license_id")
+                self._state["edition"] = EDITION_FREE
+                self._state["license_key"] = None
+                self._state["license_id"] = None
+                self._state["issued_to"] = None
+                self._state["plan_type"] = "FREE"
+                self._state["activated_at"] = None
+                self._state["expires_at"] = None
+                self._append_history("EXPIRED", EDITION_FREE, f"Subscription expired automatically on {exp_date}.", license_id=old_id, expires_at=expires_at)
+                self.save_entitlement()
+
     def _check_daily_reset(self) -> None:
-        """Reset scan allowance if today is a new calendar day."""
+        """Reset scan allowance if today is a new calendar day (handles clock rollback safely)."""
         today_str = datetime.date.today().isoformat()
-        if self._state.get("last_reset_date") != today_str:
+        last_str = self._state.get("last_reset_date")
+        if last_str != today_str:
+            try:
+                last_date = datetime.date.fromisoformat(str(last_str))
+                if datetime.date.today() < last_date:
+                    # Clock moved backwards: do not grant extra free scans by rolling back date
+                    return
+            except Exception:
+                pass
             self._state["scans_used_today"] = 0
             self._state["last_reset_date"] = today_str
 
     def get_edition(self) -> str:
         """Return current active edition: FREE or PREMIUM."""
+        self._check_subscription_expiry()
         self._check_daily_reset()
         return self._state.get("edition", EDITION_FREE)
 
     def is_premium(self) -> bool:
-        """Return True if user holds active Premium entitlement."""
+        """Return True if user holds active, non-expired Premium entitlement."""
         return self.get_edition() in (EDITION_PREMIUM, "ENTERPRISE")
 
     def get_remaining_scans(self) -> int:
@@ -340,6 +527,7 @@ class LicenseManager:
         Enforce scan policy according to edition rules.
         Returns: (allowed: bool, explanation_or_error_msg: str)
         """
+        self._check_subscription_expiry()
         self._check_daily_reset()
 
         # Rule 1: Deep Scan is strictly a Premium feature
@@ -375,6 +563,7 @@ class LicenseManager:
 
     def record_scan_performed(self, scan_type: str) -> None:
         """Increment scan counter and persist state."""
+        self._check_subscription_expiry()
         self._check_daily_reset()
         if not self.is_premium():
             self._state["scans_used_today"] = self._state.get("scans_used_today", 0) + 1
@@ -382,33 +571,67 @@ class LicenseManager:
 
     def activate(self, license_key: str) -> Tuple[bool, str]:
         """
-        Validate and apply a license key or asymmetric token.
+        Cryptographically validate and apply an asymmetric RSA-2048 BI-LIC-V2 token.
         Returns: (success: bool, user_message: str)
         """
-        is_valid, tier, msg = validate_license_key(license_key)
+        if not license_key or not isinstance(license_key, str) or not license_key.strip().startswith("BI-LIC-V2."):
+            ok, _, msg = validate_license_key(license_key)
+            return False, msg
+
+        is_valid, tier, payload, msg = validate_license_token(license_key)
         if not is_valid:
             return False, msg
 
+        was_premium = self.is_premium()
+        exp_val = int(payload.get("expires_at")) if payload.get("expires_at") else None
+        iss_val = int(payload.get("issued_at")) if payload.get("issued_at") else None
+        plan_type = self._infer_plan_type(iss_val, exp_val)
+        lic_id = payload.get("license_id", "BI-LIC-V2")
+        issued_to = payload.get("issued_to", "Registered Endpoint")
+
         self._state["edition"] = tier
         self._state["license_key"] = license_key.strip()
-        self._state["activated_at"] = time.time()
-        self._state["expires_at"] = None
+        self._state["license_id"] = lic_id
+        self._state["issued_to"] = issued_to
+        self._state["plan_type"] = plan_type
+        self._state["activated_at"] = int(time.time())
+        self._state["expires_at"] = exp_val
         self._state["tamper_detected"] = False
+
+        event_name = "RENEWED" if was_premium else "ACTIVATED"
+        exp_str = datetime.datetime.fromtimestamp(exp_val).strftime("%Y-%m-%d") if exp_val else "Perpetual"
+        self._append_history(
+            event_name,
+            tier,
+            f"{plan_type} subscription {event_name.lower()} for {issued_to} (Expires: {exp_str}).",
+            license_id=lic_id,
+            expires_at=exp_val,
+        )
         self.save_entitlement()
 
-        return True, f"BI Antivirus {tier.capitalize()} successfully activated! Unlimited protection unlocked."
+        return True, f"BI Antivirus {tier.capitalize()} ({plan_type}) successfully activated! Expires: {exp_str}."
 
     def deactivate(self) -> Tuple[bool, str]:
-        """Revert back to Free edition."""
+        """Revert back to Free edition and record deactivation in membership history."""
+        old_id = self._state.get("license_id")
         self._state["edition"] = EDITION_FREE
         self._state["license_key"] = None
+        self._state["license_id"] = None
+        self._state["issued_to"] = None
+        self._state["plan_type"] = "FREE"
         self._state["activated_at"] = None
         self._state["expires_at"] = None
+        self._append_history("DEACTIVATED", EDITION_FREE, "Subscription manually deactivated by user.", license_id=old_id)
         self.save_entitlement()
         return True, "Reverted to BI Antivirus Free edition."
 
+    def get_membership_history(self) -> list:
+        """Return chronological list of membership events (newest first)."""
+        return list(reversed(self._state.get("membership_history", [])))
+
     def get_status_summary(self) -> Dict[str, Any]:
         """Provide structured dictionary for UI consumption."""
+        self._check_subscription_expiry()
         self._check_daily_reset()
         is_prem = self.is_premium()
         remaining = self.get_remaining_scans()
@@ -416,14 +639,34 @@ class LicenseManager:
         used = self._state.get("scans_used_today", 0)
         secs = self.get_seconds_until_reset()
 
+        act_ts = self._state.get("activated_at")
+        exp_ts = self._state.get("expires_at")
+        act_text = datetime.datetime.fromtimestamp(act_ts).strftime("%Y-%m-%d") if act_ts else "N/A"
+        if exp_ts and exp_ts > 0:
+            exp_text = datetime.datetime.fromtimestamp(exp_ts).strftime("%Y-%m-%d")
+            rem_days = max(0, int((exp_ts - time.time()) // 86400))
+        else:
+            exp_text = "Perpetual" if is_prem else "N/A"
+            rem_days = -1 if is_prem else 0
+
         return {
             "edition": self.get_edition(),
             "is_premium": is_prem,
             "license_key": self._state.get("license_key"),
+            "license_id": self._state.get("license_id"),
+            "issued_to": self._state.get("issued_to"),
+            "plan_type": self._state.get("plan_type", "FREE"),
+            "activated_at": act_ts,
+            "expires_at": exp_ts,
+            "activated_date_text": act_text,
+            "expiry_date_text": exp_text,
+            "remaining_days": rem_days,
             "scans_used_today": used,
             "max_free_scans_per_day": max_scans,
             "remaining_scans": remaining,
             "seconds_until_reset": secs,
             "reset_time_text": f"{secs // 3600}h {(secs % 3600) // 60}m",
             "tamper_detected": self._state.get("tamper_detected", False),
+            "membership_history": self.get_membership_history(),
+            "payment_backend_configured": self.payment_client.is_configured(),
         }

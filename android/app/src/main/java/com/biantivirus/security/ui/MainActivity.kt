@@ -42,13 +42,15 @@ enum class CurrentScreen {
     SETTINGS,
     PRIVACY,
     OEM_SHIELD,
-    LICENSE
+    LICENSE,
+    WEB_SHIELD
 }
 
 class MainActivity : ComponentActivity() {
 
     private val app by lazy { application as BIAntivirusApp }
     private val postureAuditor by lazy { DevicePostureAuditor(this) }
+    private val webAuditor by lazy { com.biantivirus.security.core.WebReputationAuditor() }
 
     private var currentScreen by mutableStateOf(CurrentScreen.DASHBOARD)
     private var lastScanResult by mutableStateOf<ScanResult?>(null)
@@ -143,7 +145,8 @@ class MainActivity : ComponentActivity() {
                             licenseSummary = app.licenseManager.getStatusSummary()
                             currentScreen = CurrentScreen.LICENSE
                         },
-                        onSettingsClick = { currentScreen = CurrentScreen.SETTINGS }
+                        onSettingsClick = { currentScreen = CurrentScreen.SETTINGS },
+                        onWebShieldClick = { currentScreen = CurrentScreen.WEB_SHIELD }
                     )
 
                     CurrentScreen.SCANNER -> ScannerScreen(
@@ -156,7 +159,11 @@ class MainActivity : ComponentActivity() {
                         appScanProgress = appScanProgress,
                         appScanResults = appScanResults,
                         onStartAppScanClick = { startAppScan() },
-                        onUninstallAppClick = { pkgName -> uninstallThreatApp(pkgName) }
+                        onUninstallAppClick = { pkgName -> uninstallThreatApp(pkgName) },
+                        onStopAppScanClick = {
+                            app.appScannerEngine.cancelScan()
+                            isAppScanning = false
+                        }
                     )
 
                     CurrentScreen.POSTURE -> {
@@ -240,6 +247,11 @@ class MainActivity : ComponentActivity() {
                             onBackClick = { currentScreen = CurrentScreen.DASHBOARD }
                         )
                     }
+
+                    CurrentScreen.WEB_SHIELD -> WebShieldScreen(
+                        auditor = webAuditor,
+                        onBackClick = { currentScreen = CurrentScreen.DASHBOARD }
+                    )
                 }
             }
         }

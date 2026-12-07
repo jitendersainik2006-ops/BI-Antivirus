@@ -10,6 +10,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -35,7 +36,8 @@ fun ScannerScreen(
     appScanProgress: AppScanProgress? = null,
     appScanResults: List<InstalledAppThreat> = emptyList(),
     onStartAppScanClick: () -> Unit = {},
-    onUninstallAppClick: (String) -> Unit = {}
+    onUninstallAppClick: (String) -> Unit = {},
+    onStopAppScanClick: () -> Unit = {}
 ) {
     var selectedTab by remember { mutableIntStateOf(0) } // 0: App Scanner, 1: File Scanner
 
@@ -57,7 +59,7 @@ fun ScannerScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = onBackClick) {
-                Icon(Icons.Default.ArrowBack, contentDescription = "Back", tint = GoldAccent)
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = GoldAccent)
             }
             Spacer(modifier = Modifier.width(8.dp))
             Text(
@@ -125,22 +127,21 @@ fun ScannerScreen(
                                 )
                             }
                             Button(
-                                onClick = onStartAppScanClick,
-                                enabled = !isAppScanning,
+                                onClick = if (isAppScanning) onStopAppScanClick else onStartAppScanClick,
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = GoldAccent,
-                                    contentColor = BgDarkest
+                                    containerColor = if (isAppScanning) StatusDanger else GoldAccent,
+                                    contentColor = if (isAppScanning) TextPrimary else BgDarkest
                                 ),
                                 shape = RoundedCornerShape(8.dp)
                             ) {
                                 if (isAppScanning) {
                                     CircularProgressIndicator(
                                         modifier = Modifier.size(16.dp),
-                                        color = BgDarkest,
+                                        color = TextPrimary,
                                         strokeWidth = 2.dp
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Scanning...", fontSize = 12.sp)
+                                    Text("Stop Scan", fontSize = 12.sp)
                                 } else {
                                     Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
@@ -467,7 +468,7 @@ fun ScannerScreen(
                             }
 
                             Spacer(modifier = Modifier.height(12.dp))
-                            Divider(color = BorderSubtle)
+                            HorizontalDivider(color = BorderSubtle)
                             Spacer(modifier = Modifier.height(12.dp))
 
                             Text("File: ${scanResult.fileName}", color = TextPrimary, fontSize = 13.sp)

@@ -258,7 +258,7 @@ class ProtectionView(tk.Frame):
             fg=THEME["text_muted"],
             font=(THEME["font_family"], 9),
             anchor="w",
-            wraplength=320,
+            wraplength=240,
             justify="left",
         )
         self.web_result_details.pack(fill="x", pady=(4, 0))

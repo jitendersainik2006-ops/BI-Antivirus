@@ -53,7 +53,7 @@ class FirstRunWizard(tk.Toplevel):
 
         # State
         self.var_profile = tk.StringVar(value="standard")
-        self.var_quick_scan = tk.BooleanVar(value=True)
+        self.var_quick_scan = tk.BooleanVar(value=False)
 
         self._build_ui()
         self._show_step(0)

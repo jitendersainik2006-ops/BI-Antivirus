@@ -8,10 +8,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Launch
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Devices
-import androidx.compose.material.icons.filled.Launch
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -131,7 +131,7 @@ fun OEMShieldScreen(
                     }
 
                     Spacer(modifier = Modifier.height(16.dp))
-                    Divider(color = BorderSubtle)
+                    HorizontalDivider(color = BorderSubtle)
                     Spacer(modifier = Modifier.height(12.dp))
 
                     Row(
@@ -214,7 +214,7 @@ fun OEMShieldScreen(
                 shape = RoundedCornerShape(8.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Icon(Icons.Default.Launch, contentDescription = "Configure battery optimization", modifier = Modifier.size(18.dp))
+                Icon(Icons.AutoMirrored.Filled.Launch, contentDescription = "Configure battery optimization", modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = status.actionLabel,

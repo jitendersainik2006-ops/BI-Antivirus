@@ -101,6 +101,7 @@ Desktop.ini
 *.pfx
 secure_credentials_vault/
 signing.properties
+keystore.properties
 local.properties
 
 # 13. Mobile & Cross-Platform Build Outputs & Caches
@@ -115,6 +116,8 @@ ios/**/DerivedData/
 *.aab
 
 # 14. Binary Release Distribution Packages (Published via GitHub Releases)
+release/
+release/**
 releases/**/*.exe
 releases/**/*.apk
 releases/**/*.zip

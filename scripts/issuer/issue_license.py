@@ -40,9 +40,13 @@ def _find_java() -> str:
     return "java"
 
 
+def _b64url(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).decode("ascii").rstrip("=")
+
+
 def sign_payload(payload_json: str, private_key_path: Path = PRIVATE_KEY_PATH) -> str:
     """
-    Sign a JSON string using the RSA-2048 private key via Java LicenseSigner.
+    Sign a JSON string using the RSA-2048 private key (Java LicenseSigner or Python cryptography fallback).
     Returns: Complete token formatted as 'BI-LIC-V2.<b64url_payload>.<b64url_sig>'
     """
     if not private_key_path.exists():
@@ -54,10 +58,21 @@ def sign_payload(payload_json: str, private_key_path: Path = PRIVATE_KEY_PATH) -
         capture_output=True,
         text=True,
     )
-    if res.returncode != 0:
-        raise RuntimeError(f"License signing failed: {res.stderr}")
+    if res.returncode == 0:
+        return res.stdout.strip()
 
-    return res.stdout.strip()
+    # Fallback: sign with Python cryptography (RSA PKCS#1 v1.5 + SHA-256) if Java 17+ is unavailable
+    try:
+        from cryptography.hazmat.primitives import hashes, serialization
+        from cryptography.hazmat.primitives.asymmetric import padding
+
+        pem_bytes = private_key_path.read_bytes()
+        private_key = serialization.load_pem_private_key(pem_bytes, password=None)
+        payload_bytes = payload_json.encode("utf-8")
+        signature = private_key.sign(payload_bytes, padding.PKCS1v15(), hashes.SHA256())
+        return f"BI-LIC-V2.{_b64url(payload_bytes)}.{_b64url(signature)}"
+    except Exception as py_err:
+        raise RuntimeError(f"License signing failed (Java: {res.stderr.strip()}; Python: {py_err})")
 
 
 def issue_license(

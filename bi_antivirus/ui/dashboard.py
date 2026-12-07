@@ -48,8 +48,8 @@ class AntivirusDashboard(tk.Tk):
 
         # Window Setup
         self.title(f"{APP_NAME} - {APP_SUBTITLE} [{APP_VERSION}]")
-        self.geometry("1100x740")
-        self.minsize(980, 650)
+        self.geometry("1120x760")
+        self.minsize(1080, 720)
         self.configure(bg=THEME["bg_darkest"])
 
         # Official Black Intel Application & Window Icon
@@ -363,9 +363,20 @@ class AntivirusDashboard(tk.Tk):
         self.destroy()
 
 
-def run_dashboard(show_splash: bool = False):
+def run_dashboard(
+    show_splash: bool = False,
+    initial_scan_path: Optional[Path] = None,
+    scan_path_error: Optional[str] = None,
+):
     """Launch the BI Antivirus desktop graphical dashboard."""
     app = AntivirusDashboard()
+
+    def _trigger_initial_scan():
+        if scan_path_error:
+            messagebox.showerror("Right-Click Scan Error", scan_path_error)
+        elif initial_scan_path:
+            app.launch_custom_scan(initial_scan_path)
+
     if show_splash:
         try:
             from bi_antivirus.ui.splash import SplashScreen
@@ -376,13 +387,20 @@ def run_dashboard(show_splash: bool = False):
                 app.lift()
                 app.focus_force()
                 app.check_first_run(auto_prompt=True)
+                if initial_scan_path or scan_path_error:
+                    app.after(200, _trigger_initial_scan)
 
             SplashScreen(app, on_complete=_on_splash_done, duration_ms=1200)
         except Exception:
             app.deiconify()
             app.check_first_run(auto_prompt=True)
+            if initial_scan_path or scan_path_error:
+                app.after(200, _trigger_initial_scan)
     else:
-        app.check_first_run(auto_prompt=True)
+        if initial_scan_path or scan_path_error:
+            app.after(200, _trigger_initial_scan)
+        else:
+            app.check_first_run(auto_prompt=True)
     app.mainloop()
 
 

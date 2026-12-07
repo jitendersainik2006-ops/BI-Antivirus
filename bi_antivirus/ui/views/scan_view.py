@@ -76,7 +76,7 @@ class ScanView(tk.Frame):
 
         self.btn_run_full = ttk.Button(
             launch_btns,
-            text="🛡️ Full Scan",
+            text="🛡️ System Scan",
             style="Secondary.TButton",
             command=self._launch_full,
         )
@@ -97,6 +97,48 @@ class ScanView(tk.Frame):
             command=self._launch_custom,
         )
         self.btn_run_custom.pack(side="left")
+
+        # Specialized Security Tools Row (Vulnerability Scan, Rescue Environment, Schedule & Right-Click)
+        tools_row = tk.Frame(header_frame, bg=THEME["bg_panel"])
+        tools_row.pack(fill="x", pady=(8, 0))
+
+        self.btn_run_vuln = ttk.Button(
+            tools_row,
+            text="🔎 Vulnerability Scan",
+            style="Secondary.TButton",
+            command=self._open_vulnerability_dialog,
+        )
+        self.btn_run_vuln.pack(side="left", padx=(0, 8))
+
+        self.btn_rescue_env = ttk.Button(
+            tools_row,
+            text="🚑 Rescue Environment",
+            style="Secondary.TButton",
+            command=self._open_rescue_dialog,
+        )
+        self.btn_rescue_env.pack(side="left", padx=(0, 8))
+
+        if self.on_navigate:
+            self.btn_sched_shortcut = ttk.Button(
+                tools_row,
+                text="🕒 Scheduled & Right-Click Scan",
+                style="Secondary.TButton",
+                command=lambda: self.on_navigate("settings"),
+            )
+            self.btn_sched_shortcut.pack(side="left")
+
+        tools_hint = tk.Label(
+            header_frame,
+            text=(
+                "Quick Scan: important areas  •  System Scan: accessible files across your PC  •  "
+                "Vulnerability Scan: Windows security settings  •  Rescue: offline recovery"
+            ),
+            bg=THEME["bg_panel"],
+            fg=THEME["text_muted"],
+            font=(THEME["font_family"], 8),
+            anchor="w",
+        )
+        tools_hint.pack(fill="x", pady=(6, 0))
 
         # Edition & Scan Allowance Quota Banner
         self.quota_frame = tk.Frame(header_frame, bg=THEME["bg_panel"])
@@ -138,7 +180,7 @@ class ScanView(tk.Frame):
 
         self.scan_desc_lbl = tk.Label(
             header_frame,
-            text="Ready to scan. Select a scan type above or click Quick Scan to begin.",
+            text="Ready when you are. Scans start only when you click a button above.",
             bg=THEME["bg_panel"],
             fg=THEME["text_secondary"],
             font=(THEME["font_family"], 10),
@@ -189,6 +231,15 @@ class ScanView(tk.Frame):
             font=(THEME["font_family"], 9, "bold"),
         )
         self.metric_threats.pack(side="left", padx=(0, 20))
+
+        self.metric_skipped = tk.Label(
+            telemetry_row,
+            text="Skipped: 0",
+            bg=THEME["bg_panel"],
+            fg=THEME["text_secondary"],
+            font=(THEME["font_family"], 9),
+        )
+        self.metric_skipped.pack(side="left", padx=(0, 20))
 
         self.metric_rate = tk.Label(
             telemetry_row,
@@ -389,79 +440,144 @@ class ScanView(tk.Frame):
             self._update_quota_display()
 
     def _open_activation_dialog(self) -> None:
-        """Open Premium Upgrade and License Activation Dialog."""
+        """Open Premium Membership, Plan Comparison, Payment Verification, and Signed Token Activation Dialog."""
         dialog = tk.Toplevel(self)
-        dialog.title("BI Antivirus Enterprise — Upgrade & License Activation")
-        dialog.geometry("640x530")
+        dialog.title("BI Antivirus Enterprise — Premium Membership & Activation")
+        dialog.geometry("760x720")
         dialog.configure(bg=THEME["bg_darkest"])
         dialog.transient(self)
         dialog.grab_set()
 
+        summary = self.engine.licensing.get_status_summary() if hasattr(self.engine, "licensing") else {}
+        is_prem = summary.get("is_premium", False)
+
         # Dialog Header
-        d_hdr = tk.Frame(dialog, bg=THEME["bg_panel"], padx=20, pady=16)
-        d_hdr.pack(fill="x", padx=16, pady=(16, 10))
-        d_hdr.configure(highlightbackground=THEME["border"], highlightthickness=1)
+        d_hdr = tk.Frame(dialog, bg=THEME["bg_panel"], padx=20, pady=14)
+        d_hdr.pack(fill="x", padx=16, pady=(14, 8))
+        d_hdr.configure(highlightbackground=THEME["border_highlight"] if is_prem else THEME["border"], highlightthickness=1)
 
         tk.Label(
             d_hdr,
-            text="BI ANTIVIRUS ENTERPRISE — PRODUCT EDITIONS",
+            text="BI ANTIVIRUS ENTERPRISE — MEMBERSHIP & PLANS",
             bg=THEME["bg_panel"],
             fg=THEME["accent_primary"],
             font=(THEME["font_family"], 13, "bold"),
             anchor="w",
         ).pack(fill="x")
 
-        is_prem = self.engine.licensing.is_premium() if hasattr(self.engine, "licensing") else False
-        status_txt = "Status: PREMIUM ACTIVATED (Unlimited Defense)" if is_prem else "Status: FREE EDITION (5 Scans/Day Allowance)"
+        if is_prem:
+            rem_d = summary.get("remaining_days", -1)
+            rem_txt = f"{rem_d} days remaining" if rem_d >= 0 else "Perpetual"
+            status_txt = (
+                f"Active Plan: {summary.get('edition')} ({summary.get('plan_type')})  |  "
+                f"Activated: {summary.get('activated_date_text')}  |  "
+                f"Expires: {summary.get('expiry_date_text')} ({rem_txt})"
+            )
+        else:
+            status_txt = (
+                f"Active Plan: FREE EDITION  |  "
+                f"Daily Scans Remaining: {summary.get('remaining_scans', 5)}/{summary.get('max_free_scans_per_day', 5)}  |  "
+                f"Resets in: {summary.get('reset_time_text', 'N/A')}"
+            )
         tk.Label(
             d_hdr,
             text=status_txt,
             bg=THEME["bg_panel"],
             fg=THEME["status_safe"] if is_prem else THEME["text_secondary"],
-            font=(THEME["font_family"], 10),
+            font=(THEME["font_family"], 9, "bold" if is_prem else "normal"),
             anchor="w",
         ).pack(fill="x", pady=(4, 0))
 
-        # Comparison Card
-        comp_frame = tk.Frame(dialog, bg=THEME["bg_panel"], padx=16, pady=12)
-        comp_frame.pack(fill="both", expand=True, padx=16, pady=6)
-        comp_frame.configure(highlightbackground=THEME["border"], highlightthickness=1)
+        # Plan Cards (Free vs Premium)
+        plans_row = tk.Frame(dialog, bg=THEME["bg_darkest"])
+        plans_row.pack(fill="x", padx=16, pady=4)
+
+        free_card = tk.Frame(plans_row, bg=THEME["bg_panel"], padx=14, pady=10)
+        free_card.pack(side="left", fill="both", expand=True, padx=(0, 6))
+        free_card.configure(highlightbackground=THEME["border"], highlightthickness=1)
+        tk.Label(free_card, text="FREE EDITION", bg=THEME["bg_panel"], fg=THEME["text_primary"], font=(THEME["font_family"], 10, "bold"), anchor="w").pack(fill="x")
+        tk.Label(
+            free_card,
+            text="• Quick Scan & Basic Protection\n• 5 On-Demand Scans / Day\n• Encrypted AES-256 Quarantine\n• Vulnerability & Posture Audit",
+            bg=THEME["bg_panel"],
+            fg=THEME["text_secondary"],
+            font=(THEME["font_family"], 8),
+            justify="left",
+            anchor="w",
+        ).pack(fill="x", pady=(4, 0))
+
+        prem_card = tk.Frame(plans_row, bg=THEME["bg_panel"], padx=14, pady=10)
+        prem_card.pack(side="left", fill="both", expand=True, padx=(6, 0))
+        prem_card.configure(highlightbackground=THEME["border_highlight"], highlightthickness=1)
+        tk.Label(prem_card, text="PREMIUM EDITION (Monthly / Yearly)", bg=THEME["bg_panel"], fg=THEME["accent_primary"], font=(THEME["font_family"], 10, "bold"), anchor="w").pack(fill="x")
+        tk.Label(
+            prem_card,
+            text="• Unlimited Quick, System & Custom Scans\n• Premium Deep Scan (PE & Ransomware)\n• Advanced Behavioral & Canary Shield\n• Priority Signed Definitions & Reports",
+            bg=THEME["bg_panel"],
+            fg=THEME["status_safe"],
+            font=(THEME["font_family"], 8),
+            justify="left",
+            anchor="w",
+        ).pack(fill="x", pady=(4, 0))
+
+        # Server-Side Payment Verification Section (No Client-Side Bypass)
+        pay_frame = tk.Frame(dialog, bg=THEME["bg_panel"], padx=16, pady=10)
+        pay_frame.pack(fill="x", padx=16, pady=6)
+        pay_frame.configure(highlightbackground=THEME["border"], highlightthickness=1)
 
         tk.Label(
-            comp_frame,
-            text="EDITION CAPABILITY COMPARISON",
+            pay_frame,
+            text="SECURE SUBSCRIPTION & PAYMENT VERIFICATION",
             bg=THEME["bg_panel"],
             fg=THEME["text_primary"],
             font=(THEME["font_family"], 10, "bold"),
             anchor="w",
-        ).pack(fill="x", pady=(0, 6))
+        ).pack(fill="x")
 
-        comparisons = [
-            ("Feature", "Free Edition", "Premium Edition"),
-            ("Daily Scan Allowance", "5 Scans / Day (Midnight reset)", "Unlimited On-Demand Scans"),
-            ("Quick Scan", "Included", "Included"),
-            ("Full System Scan", "Included (Within quota)", "Included (Unlimited)"),
-            ("Premium Deep Scan", "Locked", "Unlocked (Deep Heuristics)"),
-            ("Ransomware Shield & Canaries", "Essential", "Advanced Heuristics & Decoys"),
-            ("Quarantine Vault", "Encrypted AES-256", "Encrypted AES-256 with Deep Analysis"),
-            ("Audit & Threat Reports", "Basic Summary", "Exportable Detailed JSON/HTML"),
-        ]
+        backend_ok = summary.get("payment_backend_configured", False)
+        pay_state_txt = (
+            "Payment Gateway: Connected (HTTPS Receipt Verification Active)"
+            if backend_ok
+            else "Payment Gateway: Integration-Ready Offline Mode (Server verification required; client-side unlock disabled)"
+        )
+        tk.Label(
+            pay_frame,
+            text=pay_state_txt,
+            bg=THEME["bg_panel"],
+            fg=THEME["status_safe"] if backend_ok else THEME["status_warning"],
+            font=(THEME["font_family"], 8),
+            anchor="w",
+        ).pack(fill="x", pady=(2, 6))
 
-        for i, (feat, free_c, prem_c) in enumerate(comparisons):
-            row = tk.Frame(comp_frame, bg=THEME["bg_panel"] if i % 2 == 0 else THEME["bg_dark"])
-            row.pack(fill="x", pady=1)
-            tk.Label(row, text=feat, bg=row["bg"], fg=THEME["text_primary"] if i == 0 else THEME["text_secondary"], font=(THEME["font_family"], 8, "bold" if i == 0 else "normal"), width=24, anchor="w").pack(side="left", padx=4)
-            tk.Label(row, text=free_c, bg=row["bg"], fg=THEME["text_muted"] if i == 0 else (THEME["status_threat"] if "Locked" in free_c else THEME["text_secondary"]), font=(THEME["font_family"], 8), width=24, anchor="w").pack(side="left", padx=4)
-            tk.Label(row, text=prem_c, bg=row["bg"], fg=THEME["accent_primary"] if i == 0 else THEME["status_safe"], font=(THEME["font_family"], 8, "bold" if i > 0 else "normal"), width=28, anchor="w").pack(side="left", padx=4)
+        pay_ctrl = tk.Frame(pay_frame, bg=THEME["bg_panel"])
+        pay_ctrl.pack(fill="x")
+        plan_var = tk.StringVar(value="monthly")
+        ttk.Combobox(pay_ctrl, textvariable=plan_var, values=["monthly", "yearly"], state="readonly", width=10).pack(side="left", padx=(0, 8))
+        receipt_entry = tk.Entry(pay_ctrl, bg=THEME["bg_input"], fg=THEME["text_primary"], insertbackground=THEME["text_primary"], font=(THEME["font_mono"], 9), width=32)
+        receipt_entry.pack(side="left", fill="x", expand=True, padx=(0, 8), ipady=3)
+        receipt_entry.insert(0, "Enter verified order/receipt ID")
 
-        # License Activation Input Frame
-        act_frame = tk.Frame(dialog, bg=THEME["bg_panel"], padx=16, pady=12)
-        act_frame.pack(fill="x", padx=16, pady=(6, 16))
+        def _do_verify_payment():
+            res = self.engine.licensing.payment_client.verify_receipt(plan_var.get(), receipt_entry.get())
+            if res.get("verified") and res.get("license_token"):
+                ok, msg = self.engine.licensing.activate(res["license_token"])
+                if ok:
+                    messagebox.showinfo("Subscription Activated", msg)
+                    self._update_quota_display()
+                    dialog.destroy()
+                    return
+            messagebox.showinfo("Payment Verification Status", f"[{res.get('status')}]\n\n{res.get('message')}")
+
+        ttk.Button(pay_ctrl, text="Verify Receipt", style="Secondary.TButton", command=_do_verify_payment).pack(side="left")
+
+        # Signed License Token Activation Frame
+        act_frame = tk.Frame(dialog, bg=THEME["bg_panel"], padx=16, pady=10)
+        act_frame.pack(fill="x", padx=16, pady=4)
         act_frame.configure(highlightbackground=THEME["border"], highlightthickness=1)
 
         tk.Label(
             act_frame,
-            text="ENTER LICENSE ACTIVATION KEY",
+            text="ACTIVATE WITH SIGNED LICENSE TOKEN (RSA-2048)",
             bg=THEME["bg_panel"],
             fg=THEME["accent_primary"],
             font=(THEME["font_family"], 10, "bold"),
@@ -470,7 +586,7 @@ class ScanView(tk.Frame):
 
         tk.Label(
             act_frame,
-            text="Format: BI-PREM-XXXX-XXXX-XXXX-XXXX",
+            text="Format: BI-LIC-V2.<payload>.<rsa_signature>  (Unsigned legacy keys are rejected)",
             bg=THEME["bg_panel"],
             fg=THEME["text_muted"],
             font=(THEME["font_family"], 8),
@@ -485,7 +601,7 @@ class ScanView(tk.Frame):
             bg=THEME["bg_input"],
             fg=THEME["accent_primary"],
             insertbackground=THEME["accent_primary"],
-            font=(THEME["font_mono"], 11),
+            font=(THEME["font_mono"], 10),
             bd=1,
             relief="solid",
             highlightthickness=1,
@@ -494,7 +610,7 @@ class ScanView(tk.Frame):
         key_entry.pack(side="left", fill="x", expand=True, padx=(0, 10), ipady=4)
 
         if is_prem:
-            key_entry.insert(0, self.engine.licensing.get_status_summary().get("license_key") or "")
+            key_entry.insert(0, summary.get("license_key") or "")
 
         def _do_activate():
             k = key_entry.get().strip()
@@ -512,12 +628,223 @@ class ScanView(tk.Frame):
             self._update_quota_display()
             dialog.destroy()
 
-        btn_act = ttk.Button(key_row, text="Activate Key", style="Primary.TButton", command=_do_activate)
+        btn_act = ttk.Button(key_row, text="Activate Token", style="Primary.TButton", command=_do_activate)
         btn_act.pack(side="left", padx=(0, 6))
 
         if is_prem:
             btn_deact = ttk.Button(key_row, text="Deactivate", style="Secondary.TButton", command=_do_deactivate)
             btn_deact.pack(side="left")
+
+        # Membership History Frame
+        hist_frame = tk.Frame(dialog, bg=THEME["bg_panel"], padx=16, pady=10)
+        hist_frame.pack(fill="both", expand=True, padx=16, pady=(4, 14))
+        hist_frame.configure(highlightbackground=THEME["border"], highlightthickness=1)
+
+        tk.Label(
+            hist_frame,
+            text="MEMBERSHIP HISTORY",
+            bg=THEME["bg_panel"],
+            fg=THEME["text_primary"],
+            font=(THEME["font_family"], 9, "bold"),
+            anchor="w",
+        ).pack(fill="x", pady=(0, 4))
+
+        hist_list = tk.Listbox(
+            hist_frame,
+            bg=THEME["bg_input"],
+            fg=THEME["text_secondary"],
+            font=(THEME["font_mono"], 8),
+            height=5,
+            borderwidth=0,
+            highlightthickness=1,
+            highlightbackground=THEME["border"],
+        )
+        hist_list.pack(fill="both", expand=True)
+        history_items = summary.get("membership_history", [])
+        if not history_items:
+            hist_list.insert("end", "No membership activation or renewal events recorded yet.")
+        else:
+            for item in history_items[:20]:
+                hist_list.insert("end", f"[{item.get('date')}] {item.get('event')} ({item.get('edition')}) - {item.get('details')}")
+
+    def _open_vulnerability_dialog(self) -> None:
+        """Open Vulnerability Scan Assessment Dialog wired to engine.run_vulnerability_audit()."""
+        dialog = tk.Toplevel(self)
+        dialog.title("BI Antivirus — System Vulnerability Scan")
+        dialog.geometry("760x540")
+        dialog.configure(bg=THEME["bg_darkest"])
+        dialog.transient(self)
+        dialog.grab_set()
+
+        hdr = tk.Frame(dialog, bg=THEME["bg_panel"], padx=20, pady=14)
+        hdr.pack(fill="x", padx=16, pady=(16, 10))
+        hdr.configure(highlightbackground=THEME["border"], highlightthickness=1)
+
+        tk.Label(
+            hdr,
+            text="SYSTEM VULNERABILITY & SECURITY POSTURE SCAN",
+            bg=THEME["bg_panel"],
+            fg=THEME["accent_primary"],
+            font=(THEME["font_family"], 12, "bold"),
+            anchor="w",
+        ).pack(fill="x")
+
+        score_lbl = tk.Label(
+            hdr,
+            text="Running read-only security posture audit (UAC, SMBv1, RDP/NLA, Firewall)...",
+            bg=THEME["bg_panel"],
+            fg=THEME["text_secondary"],
+            font=(THEME["font_family"], 9),
+            anchor="w",
+        )
+        score_lbl.pack(fill="x", pady=(4, 0))
+
+        txt = tk.Text(
+            dialog,
+            bg=THEME["bg_input"],
+            fg=THEME["text_primary"],
+            font=(THEME["font_mono"], 9),
+            wrap="word",
+            padx=12,
+            pady=12,
+            borderwidth=0,
+            highlightthickness=1,
+            highlightbackground=THEME["border"],
+        )
+        txt.pack(fill="both", expand=True, padx=16, pady=(0, 12))
+
+        def _run_audit():
+            report = self.engine.run_vulnerability_audit()
+            def _render():
+                if not dialog.winfo_exists():
+                    return
+                score = report.get("posture_score", 0)
+                rating = report.get("posture_rating", "UNKNOWN")
+                vulns = report.get("vulnerabilities_found", 0)
+                score_lbl.config(
+                    text=f"Posture Score: {score}/100 ({rating})  |  Issues Found: {vulns}  |  Read-Only Audit",
+                    fg=THEME["status_safe"] if vulns == 0 else THEME["status_warning"],
+                )
+                txt.delete("1.0", "end")
+                for chk in report.get("checks", []):
+                    txt.insert(
+                        "end",
+                        f"[{chk.get('status')}] {chk.get('check')} (Severity: {chk.get('severity')})\n"
+                        f"  Value:  {chk.get('value')}\n"
+                        f"  Detail: {chk.get('details')}\n"
+                        f"  Action: {chk.get('recommendation')}\n\n",
+                    )
+            self.after(0, _render)
+
+        import threading
+        threading.Thread(target=_run_audit, daemon=True).start()
+
+        ttk.Button(dialog, text="Close", style="Secondary.TButton", command=dialog.destroy).pack(pady=(0, 14))
+
+    def _open_rescue_dialog(self) -> None:
+        """Open Windows Rescue Environment Diagnostics & Offline Media Preparation Dialog."""
+        from bi_antivirus.core.rescue_env import get_winre_status, list_removable_drives, prepare_rescue_bundle
+
+        dialog = tk.Toplevel(self)
+        dialog.title("BI Antivirus — Windows Rescue Environment")
+        dialog.geometry("720x520")
+        dialog.configure(bg=THEME["bg_darkest"])
+        dialog.transient(self)
+        dialog.grab_set()
+
+        hdr = tk.Frame(dialog, bg=THEME["bg_panel"], padx=20, pady=14)
+        hdr.pack(fill="x", padx=16, pady=(16, 10))
+        hdr.configure(highlightbackground=THEME["border"], highlightthickness=1)
+
+        tk.Label(
+            hdr,
+            text="WINDOWS RESCUE ENVIRONMENT & OFFLINE RECOVERY",
+            bg=THEME["bg_panel"],
+            fg=THEME["accent_primary"],
+            font=(THEME["font_family"], 12, "bold"),
+            anchor="w",
+        ).pack(fill="x")
+
+        tk.Label(
+            hdr,
+            text=(
+                "Inspects Windows Recovery Environment (WinRE) and prepares a non-destructive offline scanner bundle.\n"
+                "Note: Does NOT alter boot configuration (BCD), partition tables, or perform pre-boot firmware removal."
+            ),
+            bg=THEME["bg_panel"],
+            fg=THEME["text_secondary"],
+            font=(THEME["font_family"], 8),
+            justify="left",
+            anchor="w",
+        ).pack(fill="x", pady=(4, 0))
+
+        body = tk.Frame(dialog, bg=THEME["bg_panel"], padx=16, pady=14)
+        body.pack(fill="both", expand=True, padx=16, pady=(0, 12))
+        body.configure(highlightbackground=THEME["border"], highlightthickness=1)
+
+        winre = get_winre_status()
+        drives = list_removable_drives()
+
+        tk.Label(
+            body,
+            text=f"WinRE Status: {winre.get('status')} — {winre.get('details')}",
+            bg=THEME["bg_panel"],
+            fg=THEME["status_safe"] if winre.get("winre_enabled") else THEME["status_warning"],
+            font=(THEME["font_family"], 9, "bold"),
+            wraplength=650,
+            justify="left",
+            anchor="w",
+        ).pack(fill="x", pady=(0, 8))
+
+        drv_txt = ", ".join(f"{d['drive']} ({d['free_gb']} GB free)" for d in drives) if drives else "No removable USB drives detected."
+        tk.Label(
+            body,
+            text=f"Removable USB Media: {drv_txt}",
+            bg=THEME["bg_panel"],
+            fg=THEME["text_secondary"],
+            font=(THEME["font_family"], 9),
+            anchor="w",
+        ).pack(fill="x", pady=(0, 12))
+
+        guide = (
+            "Safe Mode / Offline Rescue Steps:\n"
+            "1. Click 'Prepare Offline Rescue Bundle...' to export a portable scanner + latest signatures.\n"
+            "2. Restart Windows into Safe Mode or WinRE Command Prompt (Shift + Restart -> Troubleshoot).\n"
+            "3. Run 'Run_Offline_Rescue_Scan.bat' from the prepared rescue folder."
+        )
+        tk.Label(
+            body,
+            text=guide,
+            bg=THEME["bg_input"],
+            fg=THEME["text_primary"],
+            font=(THEME["font_mono"], 8),
+            justify="left",
+            anchor="w",
+            padx=12,
+            pady=10,
+        ).pack(fill="x", pady=(0, 14))
+
+        def _prepare():
+            folder = filedialog.askdirectory(title="Select Destination Folder or USB Drive for Rescue Bundle")
+            if not folder:
+                return
+            confirm = messagebox.askyesno(
+                "Confirm Rescue Bundle Creation",
+                f"Create BI Antivirus Offline Rescue Bundle inside:\n{folder}\\BI_Antivirus_Rescue\n\n"
+                "Existing user files and boot partitions will NOT be modified.",
+            )
+            if not confirm:
+                return
+            res = prepare_rescue_bundle(Path(folder), confirmed=True)
+            if res.get("success"):
+                messagebox.showinfo("Rescue Bundle Ready", res.get("message", "Rescue bundle created."))
+            else:
+                messagebox.showerror("Rescue Error", res.get("error", "Failed preparing rescue bundle."))
+
+        btns = tk.Frame(body, bg=THEME["bg_panel"])
+        btns.pack(fill="x")
+        ttk.Button(btns, text="Prepare Offline Rescue Bundle...", style="Primary.TButton", command=_prepare).pack(side="left", padx=(0, 8))
+        ttk.Button(btns, text="Close", style="Secondary.TButton", command=dialog.destroy).pack(side="right")
 
     def update_progress(self, p: Dict[str, Any]) -> None:
         """Called by scanner worker callback."""
@@ -582,6 +909,8 @@ class ScanView(tk.Frame):
         else:
             self.metric_threats.config(text="Threats Found: 0", fg=THEME["status_safe"])
 
+        if hasattr(self, "metric_skipped"):
+            self.metric_skipped.config(text=f"Skipped: {p.get('skipped_files', 0):,}")
         self.metric_rate.config(text=f"Speed: {p.get('scan_rate_fps', 0.0):.1f} f/s")
         self.metric_duration.config(text=f"Duration: {p.get('elapsed_seconds', 0.0):.1f}s")
 

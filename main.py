@@ -26,6 +26,25 @@ def main():
     if recovery_report.get("previous_unclean_shutdown"):
         print("[*] Crash Recovery: Recovered from previous unexpected termination.")
 
+    # Support Right-Click Explorer Context Menu launch: `main.py --scan-path <target>`
+    if len(sys.argv) >= 3 and sys.argv[1] == "--scan-path":
+        target_arg = sys.argv[2]
+        from bi_antivirus.core.context_menu import validate_scan_target
+        ok, resolved_path, err = validate_scan_target(target_arg)
+        try:
+            from bi_antivirus.ui.dashboard import run_dashboard
+            run_dashboard(show_splash=False, initial_scan_path=resolved_path if ok else None, scan_path_error=err if not ok else None)
+        except Exception as e:
+            print(f"[!] GUI launch failed ({e}), falling back to CLI scan...")
+            if ok and resolved_path:
+                from bi_antivirus.cli import main as cli_main
+                sys.argv = [sys.argv[0], "scan", "--path", str(resolved_path)]
+                cli_main()
+            else:
+                print(f"[!] Invalid scan target: {err}")
+                sys.exit(1)
+        return
+
     # If run with command line arguments (e.g. `main.py scan --quick`, `main.py status`), route to CLI
     if len(sys.argv) > 1 and sys.argv[1] not in ("--gui", "-g"):
         from bi_antivirus.cli import main as cli_main

@@ -1,32 +1,41 @@
 # BI Antivirus Enterprise — Black Intel Cyber Defense Platform
-### Multi-Platform Sovereign Endpoint Security & Autonomous Threat Automation
-**Windows 10/11 x64 &bull; Android 8.0+ &bull; iOS 15.0+ Source-Ready**
+### Multi-Platform Sovereign Endpoint Security & Centralized Update Defense
+**Windows 10/11 x64 &bull; Android 8.0+ (API 26–34) &bull; iOS 15.0+ Source-Ready**
 
-[![Platform Version](https://img.shields.io/badge/Release-v1.0.0--enterprise-D4AF37.svg?style=for-the-badge&logo=shield)](https://github.com/jitendersainik2006-ops/BI-Antivirus/releases/tag/v1.0.0-enterprise)
+[![Platform Version](https://img.shields.io/badge/Release-v1.1.0-D4AF37.svg?style=for-the-badge&logo=shield)](https://github.com/jitendersainik2006-ops/BI-Antivirus/releases/tag/v1.1.0)
 [![Engine Status](https://img.shields.io/badge/Engine-2026.11--RELEASE-00d285.svg?style=for-the-badge)](#)
-[![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-0078d7.svg?style=for-the-badge&logo=windows)](https://github.com/jitendersainik2006-ops/BI-Antivirus/releases/tag/v1.0.0-enterprise)
-[![Android](https://img.shields.io/badge/Android-8.0%2B%20(API%2026--34)-3DDC84.svg?style=for-the-badge&logo=android)](https://github.com/jitendersainik2006-ops/BI-Antivirus/releases/tag/v1.0.0-enterprise)
-[![iOS](https://img.shields.io/badge/iOS-15.0%2B%20Source--Ready-black.svg?style=for-the-badge&logo=apple)](#)
-[![Tests Passing](https://img.shields.io/badge/Tests-285%2F285%20PASSING-brightgreen.svg?style=for-the-badge)](#)
-[![Security](https://img.shields.io/badge/Binding-127.0.0.1%20Loopback%20Only-blueviolet.svg?style=for-the-badge)](#)
+[![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-0078d7.svg?style=for-the-badge&logo=windows)](#windows-downloads--installation)
+[![Android](https://img.shields.io/badge/Android-8.0%2B%20(API%2026--34)-3DDC84.svg?style=for-the-badge&logo=android)](#android-downloads--installation)
+[![Windows Tests](https://img.shields.io/badge/Windows%20Tests-313%2F313%20PASSING-brightgreen.svg?style=for-the-badge)](#)
+[![Android Tests](https://img.shields.io/badge/Android%20Tests-77%2F77%20PASSING-brightgreen.svg?style=for-the-badge)](#)
 
 ---
 
-## 📥 Official Distribution & Downloads (v1.0.0-enterprise)
+## 🪟 Windows Downloads & Installation (v1.1.0)
 
-All release binaries are verified, cryptographically hashed with SHA-256, and hosted on the official **[GitHub Releases Page](https://github.com/jitendersainik2006-ops/BI-Antivirus/releases/tag/v1.0.0-enterprise)**.
+> **Windows Packages Only** — See [WINDOWS_INSTALLATION.md](WINDOWS_INSTALLATION.md) for full setup, upgrade, and uninstall instructions.
 
-| Platform / Package | File Name | Size | SHA-256 Checksum | Download Link |
+| Package | File Name | Size | SHA-256 Checksum | Download |
 | :--- | :--- | :---: | :--- | :---: |
-| **Windows 1-Click Installer** | `BI_Antivirus_Enterprise_v1.0.0_Setup.exe` | 3.18 MB | `7b6d015371dffa5dd79174c28ae4f9e9d3b34b70d3c951a26cb9bd00c1e79d1c` | [⬇️ Download EXE](https://github.com/jitendersainik2006-ops/BI-Antivirus/releases/download/v1.0.0-enterprise/BI_Antivirus_Enterprise_v1.0.0_Setup.exe) |
-| **Windows Portable Bundle** | `BI_Antivirus_Enterprise_v1.0.0_Portable.zip` | 852 KB | `8ff2db14df0ad46d40130cfde6d866ca72fe97722f757fbe5059d52bbcab4b28` | [⬇️ Download ZIP](https://github.com/jitendersainik2006-ops/BI-Antivirus/releases/download/v1.0.0-enterprise/BI_Antivirus_Enterprise_v1.0.0_Portable.zip) |
-| **Android Production APK** | `BI_Antivirus_Enterprise_v1.0.0.apk` | 1.18 MB | `5257ce5a53ec10e5f91be7c434a0fd4e941358ed2fc0a6474f14ac006824df83` | [⬇️ Download APK](https://github.com/jitendersainik2006-ops/BI-Antivirus/releases/download/v1.0.0-enterprise/BI_Antivirus_Enterprise_v1.0.0.apk) |
-| **Master Checksum Manifest** | `SHA256_MANIFEST.txt` | 4.24 KB | Verified for all 30 release files | [📄 View Manifest](https://github.com/jitendersainik2006-ops/BI-Antivirus/releases/download/v1.0.0-enterprise/SHA256_MANIFEST.txt) |
+| **Windows Installer (Recommended)** | `BI_Antivirus_Windows_v1.1.0_Setup.exe` | 6.27 MB | `EBAE3C7C1F972BAB62D791C080ECBFE69701388FAAE8DF1E4339CDB21394F7DD` | [⬇️ Download Setup EXE](https://github.com/jitendersainik2006-ops/BI-Antivirus/releases/download/v1.1.0/BI_Antivirus_Windows_v1.1.0_Setup.exe) |
+| **Windows Portable Bundle** | `BI_Antivirus_Windows_v1.1.0_Portable.zip` | 4.18 MB | `252CB2EBBEEDE0C7DC64B6E592A3924145D1A7213CD09B7E44A53490F3E87DBA` | [⬇️ Download Portable ZIP](https://github.com/jitendersainik2006-ops/BI-Antivirus/releases/download/v1.1.0/BI_Antivirus_Windows_v1.1.0_Portable.zip) |
+| **Windows Setup Guide** | `WINDOWS_INSTALLATION.md` | — | — | [📄 View Guide](WINDOWS_INSTALLATION.md) |
+
+---
+
+## 🤖 Android Downloads & Installation (v1.1.0)
+
+> **Android Package Only** — See [ANDROID_INSTALLATION.md](ANDROID_INSTALLATION.md) for APK install, permissions, and user-controlled scanning policy.
+
+| Package | File Name | Size | SHA-256 Checksum | Download |
+| :--- | :--- | :---: | :--- | :---: |
+| **Android Signed APK** | `BI_Antivirus_Android_v1.1.0.apk` | 2.42 MB | `61E684449E5FA07E237D466BE6EFD33637989681F39FABFCC93FF4988B650F3B` | [⬇️ Download APK](https://github.com/jitendersainik2006-ops/BI-Antivirus/releases/download/v1.1.0/BI_Antivirus_Android_v1.1.0.apk) |
+| **Android Install Guide** | `ANDROID_INSTALLATION.md` | — | — | [📄 View Guide](ANDROID_INSTALLATION.md) |
 
 > [!IMPORTANT]
-> **Cryptographic Verification**: Always verify downloaded files against the SHA-256 checksums listed above prior to installation.
+> **Cryptographic Verification**: Always verify downloaded files against the SHA-256 checksums listed above (or in `SHA256_MANIFEST_v1.1.0.txt`) prior to installation:
 > ```powershell
-> (Get-FileHash -Path "BI_Antivirus_Enterprise_v1.0.0_Setup.exe" -Algorithm SHA256).Hash
+> (Get-FileHash -Path "BI_Antivirus_Windows_v1.1.0_Setup.exe" -Algorithm SHA256).Hash
 > ```
 
 ---

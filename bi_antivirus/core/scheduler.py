@@ -18,13 +18,21 @@ from bi_antivirus.config import (
 
 
 class ScanScheduler:
-    """Background scheduler monitoring configured automated scan triggers."""
+    """Background scheduler monitoring configured automated scan triggers (daily, weekly, monthly)."""
 
-    def __init__(self, on_trigger_scan: Optional[Callable[[str], None]] = None):
+    def __init__(
+        self,
+        on_trigger_scan: Optional[Callable[[str], None]] = None,
+        is_scan_active: Optional[Callable[[], bool]] = None,
+        on_weekly_update_check: Optional[Callable[[], None]] = None,
+    ):
         self.on_trigger_scan = on_trigger_scan
+        self.is_scan_active = is_scan_active
+        self.on_weekly_update_check = on_weekly_update_check
         self.is_running = False
         self._stop_event = threading.Event()
         self._worker_thread: Optional[threading.Thread] = None
+        self._trigger_lock = threading.Lock()
 
     def start(self) -> None:
         """Start scheduler worker loop."""
@@ -76,21 +84,47 @@ class ScanScheduler:
                         if now.weekday() == target_day and now_time_str == target_time:
                             if not last_run or not last_run.startswith(today_str):
                                 should_run = True
+                    elif frequency == "monthly":
+                        # Run monthly on configured day_of_month (1..28, default 1)
+                        target_dom = max(1, min(28, int(task.get("day_of_month", 1))))
+                        month_prefix = now.strftime("%Y-%m")
+                        if now.day == target_dom and now_time_str == target_time:
+                            if not last_run or not last_run.startswith(month_prefix):
+                                should_run = True
 
                     # Catch-up for missed scheduled scans
                     if task.get("catch_up_missed", False) and not should_run:
-                        if not last_run or not last_run.startswith(today_str):
+                        if frequency == "monthly":
+                            month_prefix = now.strftime("%Y-%m")
+                            target_dom = max(1, min(28, int(task.get("day_of_month", 1))))
+                            if (now.day > target_dom or (now.day == target_dom and now_time_str > target_time)) and (
+                                not last_run or not last_run.startswith(month_prefix)
+                            ):
+                                should_run = True
+                        elif not last_run or not last_run.startswith(today_str):
                             if now_time_str > target_time:
                                 should_run = True
 
                     if should_run:
-                        task["last_run"] = now.strftime("%Y-%m-%d %H:%M:%S")
-                        modified = True
-                        if self.on_trigger_scan:
-                            threading.Thread(target=self.on_trigger_scan, args=(scan_type,), daemon=True).start()
+                        if self.is_scan_active and self.is_scan_active():
+                            continue
+                        with self._trigger_lock:
+                            task["last_run"] = now.strftime("%Y-%m-%d %H:%M:%S")
+                            modified = True
+                            if self.on_trigger_scan:
+                                threading.Thread(target=self.on_trigger_scan, args=(scan_type,), daemon=True).start()
 
                 if modified:
                     save_settings(settings)
+
+                if (
+                    self.on_weekly_update_check
+                    and settings.get("central_update_weekly_enabled", True)
+                    and settings.get("central_update_url", "").strip()
+                ):
+                    from bi_antivirus.core.central_update_client import CentralUpdateClient
+                    if CentralUpdateClient(backend_url=settings.get("central_update_url", "")).is_weekly_check_due():
+                        threading.Thread(target=self.on_weekly_update_check, daemon=True, name="BI-WeeklyUpdateCheck").start()
 
             except Exception:
                 pass

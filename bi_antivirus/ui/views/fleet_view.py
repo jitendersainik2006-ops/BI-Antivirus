@@ -104,6 +104,11 @@ class FleetView(tk.Frame):
         self.notebook.add(self.tab_sandbox, text="  📦 Hyper-V Sandbox POC  ")
         self._build_sandbox_tab(self.tab_sandbox)
 
+        # Tab 6: Centralized Updates & Admin 2FA
+        self.tab_central_updates = tk.Frame(self.notebook, bg=THEME["bg_darkest"])
+        self.notebook.add(self.tab_central_updates, text="  🔄 Central Updates & 2FA  ")
+        self._build_central_updates_tab(self.tab_central_updates)
+
     def _create_stat_card(self, parent, title: str, value: str, accent_color: str) -> tk.Frame:
         card = tk.Frame(parent, bg=THEME["bg_panel"], padx=14, pady=10)
         card.configure(highlightbackground=THEME["border"], highlightthickness=1)
@@ -720,4 +725,62 @@ class FleetView(tk.Frame):
             self._load_sandbox_history()
         else:
             messagebox.showerror("Sandbox Error", f"Sandbox execution failed: {msg}")
+
+    def _build_central_updates_tab(self, parent: tk.Frame) -> None:
+        panel = tk.Frame(parent, bg=THEME["bg_panel"], padx=16, pady=14)
+        panel.pack(fill="both", expand=True, padx=16, pady=12)
+        panel.configure(highlightbackground=THEME["border"], highlightthickness=1)
+
+        tk.Label(
+            panel,
+            text="CENTRALIZED UPDATE FLEET MONITOR & ADMIN 2FA",
+            bg=THEME["bg_panel"],
+            fg=THEME["accent_primary"],
+            font=(THEME["font_family"], 11, "bold"),
+            anchor="w",
+        ).pack(fill="x")
+
+        tk.Label(
+            panel,
+            text="Monitor connected PC signature versions, staged rollouts, emergency pushes, rollbacks, and failure reports. Sensitive admin actions require TOTP 2FA.",
+            bg=THEME["bg_panel"],
+            fg=THEME["text_secondary"],
+            font=(THEME["font_family"], 9),
+            anchor="w",
+        ).pack(fill="x", pady=(4, 12))
+
+        self.central_fleet_status_lbl = tk.Label(
+            panel,
+            text="Checking local & centralized update status...",
+            bg=THEME["bg_input"],
+            fg=THEME["text_primary"],
+            font=(THEME["font_family"], 9),
+            anchor="w",
+            justify="left",
+            padx=12,
+            pady=10,
+        )
+        self.central_fleet_status_lbl.pack(fill="x", pady=(0, 10))
+
+        btn_row = tk.Frame(panel, bg=THEME["bg_panel"])
+        btn_row.pack(fill="x")
+        ttk.Button(btn_row, text="🔄 Refresh Update Status", style="Primary.TButton", command=self._refresh_central_updates_summary).pack(side="left", padx=(0, 8))
+
+        self._refresh_central_updates_summary()
+
+    def _refresh_central_updates_summary(self) -> None:
+        if not hasattr(self, "central_fleet_status_lbl"):
+            return
+        try:
+            summary = self.engine.updater.get_update_history() if hasattr(self.engine, "updater") else {}
+            self.central_fleet_status_lbl.config(
+                text=(
+                    f"• Backend Connection: {summary.get('backend_status', 'UNCONFIGURED')}\n"
+                    f"• Current Definition Version: {summary.get('current_version', 'N/A')} (Sequence: {summary.get('current_sequence', 1)})\n"
+                    f"• Rollout Ring: {summary.get('ring', 'GA')} | Trusted Ed25519 Keys: {summary.get('trusted_keys_loaded', 0)}\n"
+                    f"• Applied Updates Recorded: {len(summary.get('history', []))} | Failure Reports: {len(summary.get('failures', []))}"
+                )
+            )
+        except Exception as e:
+            self.central_fleet_status_lbl.config(text=f"Status unavailable: {e}")
 

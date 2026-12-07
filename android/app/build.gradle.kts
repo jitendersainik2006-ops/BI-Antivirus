@@ -1,7 +1,16 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.serialization")
+}
+
+val keystorePropertiesFile = rootProject.file("keystore.properties")
+val keystoreProperties = Properties().apply {
+    if (keystorePropertiesFile.exists()) {
+        keystorePropertiesFile.inputStream().use { load(it) }
+    }
 }
 
 android {
@@ -24,9 +33,9 @@ android {
     signingConfigs {
         create("release") {
             storeFile = file("${rootDir}/biantivirus-release.jks")
-            storePassword = System.getenv("KEYSTORE_PASSWORD") ?: "BlackIntelReleaseKey2026!"
-            keyAlias = System.getenv("KEY_ALIAS") ?: "biantivirus-release"
-            keyPassword = System.getenv("KEY_PASSWORD") ?: "BlackIntelReleaseKey2026!"
+            storePassword = keystoreProperties.getProperty("storePassword") ?: System.getenv("KEYSTORE_PASSWORD") ?: ""
+            keyAlias = keystoreProperties.getProperty("keyAlias") ?: System.getenv("KEY_ALIAS") ?: "biantivirus-release"
+            keyPassword = keystoreProperties.getProperty("keyPassword") ?: System.getenv("KEY_PASSWORD") ?: ""
         }
     }
 

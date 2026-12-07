@@ -156,6 +156,14 @@ DEFAULT_SETTINGS = {
     "integration_approved": False,
     "telegram_configured": False,
     "email_configured": False,
+
+    # Centralized Backend Update Settings (Truthful unconfigured default)
+    "central_update_url": "",
+    "central_update_weekly_enabled": True,
+    "central_update_ring": "GA",
+    "central_update_ca_bundle": "",
+    "central_update_public_key_pem": "",
+
     "scheduled_scans": [
         {
             "id": "sched_daily_quick",
@@ -163,7 +171,7 @@ DEFAULT_SETTINGS = {
             "type": "QUICK",
             "frequency": "daily",
             "time": "12:00",
-            "enabled": True,
+            "enabled": False,
             "last_run": None,
         }
     ],

@@ -167,10 +167,10 @@ class SettingsView(tk.Frame):
         sched_frame.pack(fill="x", pady=(0, 10))
         sched_frame.configure(highlightbackground=THEME["border"], highlightthickness=1)
 
-        self.var_sched_enabled = tk.BooleanVar(value=True)
+        self.var_sched_enabled = tk.BooleanVar(value=False)
         cb_sched = tk.Checkbutton(
             sched_frame,
-            text="Enable Automated Scheduled Scanning",
+            text="Enable Scheduled Scans (OFF until turned on)",
             variable=self.var_sched_enabled,
             bg=THEME["bg_input"],
             fg=THEME["accent_primary"],
@@ -188,7 +188,7 @@ class SettingsView(tk.Frame):
 
         tk.Label(sched_frame, text="Freq:", bg=THEME["bg_input"], fg=THEME["text_secondary"], font=(THEME["font_family"], 8, "bold")).grid(row=2, column=0, sticky="w", pady=3)
         self.var_sched_freq = tk.StringVar(value="daily")
-        combo_freq = ttk.Combobox(sched_frame, textvariable=self.var_sched_freq, values=["daily", "weekly"], state="readonly", width=14)
+        combo_freq = ttk.Combobox(sched_frame, textvariable=self.var_sched_freq, values=["daily", "weekly", "monthly"], state="readonly", width=14)
         combo_freq.grid(row=2, column=1, sticky="w", padx=(6, 0), pady=3)
 
         tk.Label(sched_frame, text="Time:", bg=THEME["bg_input"], fg=THEME["text_secondary"], font=(THEME["font_family"], 8, "bold")).grid(row=3, column=0, sticky="w", pady=3)
@@ -198,9 +198,9 @@ class SettingsView(tk.Frame):
 
         self.sched_status_lbl = tk.Label(
             left_col,
-            text="Scheduler Status: Active (Checked every 30s)",
+            text="Scheduled Scan: OFF (Enable above and click Save Schedule)",
             bg=THEME["bg_panel"],
-            fg=THEME["status_safe"],
+            fg=THEME["text_muted"],
             font=(THEME["font_family"], 8, "bold"),
             anchor="w",
         )
@@ -236,7 +236,7 @@ class SettingsView(tk.Frame):
             bg=THEME["bg_panel"],
             fg=THEME["text_secondary"],
             font=(THEME["font_family"], 9),
-            wraplength=380,
+            wraplength=280,
             justify="left",
             anchor="w",
         )
@@ -262,6 +262,59 @@ class SettingsView(tk.Frame):
             pady=10,
         )
         storage_box.pack(fill="x")
+
+        # Windows Explorer Right-Click Scan Integration (HKCU)
+        ctx_hdr = tk.Label(
+            right_col,
+            text="EXPLORER RIGHT-CLICK SCAN (HKCU)",
+            bg=THEME["bg_panel"],
+            fg=THEME["accent_primary"],
+            font=(THEME["font_family"], 11, "bold"),
+            anchor="w",
+        )
+        ctx_hdr.pack(fill="x", pady=(16, 4))
+
+        ctx_desc = tk.Label(
+            right_col,
+            text="Adds 'Scan with BI Antivirus' to your Windows Explorer context menu for files and folders (user-scoped HKCU).",
+            bg=THEME["bg_panel"],
+            fg=THEME["text_secondary"],
+            font=(THEME["font_family"], 8),
+            wraplength=280,
+            justify="left",
+            anchor="w",
+        )
+        ctx_desc.pack(fill="x", pady=(0, 6))
+
+        self.ctx_status_lbl = tk.Label(
+            right_col,
+            text="Context Menu: Checking...",
+            bg=THEME["bg_panel"],
+            fg=THEME["text_secondary"],
+            font=(THEME["font_family"], 9, "bold"),
+            anchor="w",
+        )
+        self.ctx_status_lbl.pack(fill="x", pady=(0, 8))
+
+        ctx_btns = tk.Frame(right_col, bg=THEME["bg_panel"])
+        ctx_btns.pack(fill="x")
+
+        self.btn_reg_ctx = ttk.Button(
+            ctx_btns,
+            text="Enable Right-Click Scan",
+            style="Primary.TButton",
+            command=self._on_register_context_menu,
+        )
+        self.btn_reg_ctx.pack(side="left", padx=(0, 8))
+
+        self.btn_unreg_ctx = ttk.Button(
+            ctx_btns,
+            text="Remove",
+            style="Secondary.TButton",
+            command=self._on_unregister_context_menu,
+        )
+        self.btn_unreg_ctx.pack(side="left")
+        self._refresh_context_menu_status()
 
     def _build_exclusions_tab(self, parent: tk.Frame) -> None:
         panel = tk.Frame(parent, bg=THEME["bg_panel"], padx=20, pady=18)
@@ -363,7 +416,62 @@ class SettingsView(tk.Frame):
         self.btn_chk_upd.pack(side="left", padx=(0, 10))
 
         self.btn_import_pack = ttk.Button(upd_btns, text="📦 Import Offline Definition Pack...", style="Secondary.TButton", command=self._on_import_pack)
-        self.btn_import_pack.pack(side="left")
+        self.btn_import_pack.pack(side="left", padx=(0, 10))
+
+        self.btn_import_signed = ttk.Button(upd_btns, text="🔐 Import Signed Update (.biu)...", style="Secondary.TButton", command=self._on_import_signed_pack)
+        self.btn_import_signed.pack(side="left")
+
+        # Centralized Backend Update Configuration (HTTPS/TLS + Weekly/Emergency Sync)
+        central_box = tk.Frame(panel, bg=THEME["bg_input"], padx=14, pady=12)
+        central_box.pack(fill="x", pady=(16, 0))
+        central_box.configure(highlightbackground=THEME["border"], highlightthickness=1)
+
+        tk.Label(
+            central_box,
+            text="CENTRALIZED HTTPS UPDATE BACKEND (WEEKLY & EMERGENCY)",
+            bg=THEME["bg_input"],
+            fg=THEME["accent_primary"],
+            font=(THEME["font_family"], 10, "bold"),
+            anchor="w",
+        ).pack(fill="x", pady=(0, 6))
+
+        url_row = tk.Frame(central_box, bg=THEME["bg_input"])
+        url_row.pack(fill="x", pady=(0, 8))
+        tk.Label(url_row, text="Backend HTTPS URL:", bg=THEME["bg_input"], fg=THEME["text_secondary"], font=(THEME["font_family"], 9)).pack(side="left")
+        self.var_central_url = tk.StringVar(value="")
+        self.ent_central_url = tk.Entry(
+            url_row,
+            textvariable=self.var_central_url,
+            bg=THEME["bg_panel"],
+            fg=THEME["text_primary"],
+            insertbackground=THEME["accent_primary"],
+            relief="flat",
+            width=42,
+        )
+        self.ent_central_url.pack(side="left", padx=(8, 12))
+
+        tk.Label(url_row, text="Ring:", bg=THEME["bg_input"], fg=THEME["text_secondary"], font=(THEME["font_family"], 9)).pack(side="left")
+        self.var_central_ring = tk.StringVar(value="GA")
+        self.cmb_central_ring = ttk.Combobox(url_row, textvariable=self.var_central_ring, values=["CANARY", "PILOT", "GA"], state="readonly", width=10)
+        self.cmb_central_ring.pack(side="left", padx=(6, 0))
+
+        ctrl_row = tk.Frame(central_box, bg=THEME["bg_input"])
+        ctrl_row.pack(fill="x")
+        self.var_weekly_upd = tk.BooleanVar(value=True)
+        self.chk_weekly_upd = tk.Checkbutton(
+            ctrl_row,
+            text="Weekly automatic update check (HTTPS + Ed25519 verified)",
+            variable=self.var_weekly_upd,
+            bg=THEME["bg_input"],
+            fg=THEME["text_primary"],
+            selectcolor=THEME["bg_panel"],
+            activebackground=THEME["bg_input"],
+            activeforeground=THEME["accent_primary"],
+        )
+        self.chk_weekly_upd.pack(side="left")
+
+        ttk.Button(ctrl_row, text="🚨 Emergency Check", style="Secondary.TButton", command=self._on_check_emergency_updates).pack(side="right", padx=(8, 0))
+        ttk.Button(ctrl_row, text="💾 Save Backend Config", style="Secondary.TButton", command=self._on_save_central_config).pack(side="right")
 
     def _build_advanced_tab(self, parent: tk.Frame) -> None:
         panel = tk.Frame(parent, bg=THEME["bg_panel"], padx=20, pady=18)
@@ -452,28 +560,35 @@ class SettingsView(tk.Frame):
         self.var_auto_q.set(settings.get("auto_quarantine_threats", False))
 
         upd = self.engine.updater.check_definition_status()
+        hist = self.engine.updater.get_update_history()
+        backend_status = hist.get("backend_status", "UNCONFIGURED")
         self.upd_info_lbl.config(
             text=(
-                f"• Definition Version: {upd['version']}\n"
+                f"• Definition Version: {upd['version']} (Seq: {hist.get('current_sequence', 1)})\n"
                 f"• Active Indicators: {upd['total_signatures']} (Hashes: {upd['hash_signatures']}, Pattern Rules: {upd['pattern_signatures']})\n"
                 f"• Web Reputations: {upd['web_reputations']} categorized destinations\n"
-                f"• Definition Health: {upd['status']} (Last updated: {upd['last_updated']})"
+                f"• Definition Health: {upd['status']} (Last updated: {upd['last_updated']})\n"
+                f"• Centralized Backend: {backend_status} | Applied Updates: {len(hist.get('history', []))} | Failures: {len(hist.get('failures', []))}"
             )
         )
+        if hasattr(self, "var_central_url"):
+            self.var_central_url.set(settings.get("central_update_url", ""))
+            self.var_central_ring.set(settings.get("central_update_ring", "GA"))
+            self.var_weekly_upd.set(settings.get("central_update_weekly_enabled", True))
 
         # Refresh schedule controls (Bitdefender Parity)
         schedules = settings.get("scheduled_scans", [])
         if schedules and hasattr(self, "var_sched_enabled"):
             first_task = schedules[0]
-            self.var_sched_enabled.set(first_task.get("enabled", True))
+            is_en = first_task.get("enabled", False)
+            self.var_sched_enabled.set(is_en)
             self.var_sched_type.set(first_task.get("type", "QUICK"))
             self.var_sched_freq.set(first_task.get("frequency", "daily"))
             self.var_sched_time.set(first_task.get("time", "12:00"))
-            last = first_task.get("last_run", "Never")
-            is_en = first_task.get("enabled", True)
+            last = first_task.get("last_run") or "Never"
             self.sched_status_lbl.config(
-                text=f"Scheduler Status: {'ACTIVE' if is_en else 'PAUSED'} | Last Execution: {last or 'Never'}",
-                fg=THEME["status_safe"] if is_en else THEME["status_warning"],
+                text=f"Scheduled Scan: {'ON' if is_en else 'OFF'} | Last Run: {last}",
+                fg=THEME["status_safe"] if is_en else THEME["text_muted"],
             )
 
     def _on_add_exclusion(self) -> None:
@@ -591,18 +706,103 @@ class SettingsView(tk.Frame):
         )
         self.refresh_data()
 
+    def _refresh_context_menu_status(self) -> None:
+        try:
+            from bi_antivirus.core.context_menu import is_context_menu_registered
+            reg = is_context_menu_registered()
+            if reg:
+                self.ctx_status_lbl.config(text="Context Menu: REGISTERED (HKCU Active)", fg=THEME["status_safe"])
+            else:
+                self.ctx_status_lbl.config(text="Context Menu: Not Registered", fg=THEME["text_muted"])
+        except Exception:
+            self.ctx_status_lbl.config(text="Context Menu: Unavailable", fg=THEME["text_muted"])
+
+    def _on_register_context_menu(self) -> None:
+        from bi_antivirus.core.context_menu import register_context_menu
+        res = register_context_menu()
+        self._refresh_context_menu_status()
+        if res.get("success"):
+            messagebox.showinfo("Right-Click Scan Enabled", res.get("message", "Registered."))
+        else:
+            messagebox.showerror("Context Menu Error", res.get("error", "Failed to register."))
+
+    def _on_unregister_context_menu(self) -> None:
+        from bi_antivirus.core.context_menu import unregister_context_menu
+        res = unregister_context_menu()
+        self._refresh_context_menu_status()
+        if res.get("success"):
+            messagebox.showinfo("Right-Click Scan Removed", res.get("message", "Removed."))
+        else:
+            messagebox.showerror("Context Menu Error", res.get("error", "Failed to remove."))
+
     def _on_run_scheduled_now(self) -> None:
         scan_type = self.var_sched_type.get()
-        if hasattr(self.engine, "start_scan"):
-            import threading
-            from bi_antivirus.config import SCAN_TYPE_FULL, SCAN_TYPE_QUICK
-            t = SCAN_TYPE_FULL if scan_type == "FULL" else SCAN_TYPE_QUICK
-            threading.Thread(target=self.engine.start_scan, args=(t,), daemon=True).start()
-            messagebox.showinfo("Scan Triggered", f"Automated {scan_type} Scan started in the background.")
+        from bi_antivirus.config import SCAN_TYPE_FULL, SCAN_TYPE_QUICK
+        t = SCAN_TYPE_FULL if scan_type == "FULL" else SCAN_TYPE_QUICK
+        try:
+            if t == SCAN_TYPE_FULL:
+                self.engine.start_full_scan()
+            else:
+                self.engine.start_quick_scan()
+            messagebox.showinfo("Scan Started", f"Scheduled {scan_type} Scan started in the background.")
+        except PermissionError as e:
+            messagebox.showwarning("Scan Limit Reached", str(e))
+        except Exception as e:
+            messagebox.showerror("Scan Error", f"Could not start scheduled scan: {e}")
 
     def _on_check_updates(self) -> None:
+        res = self.engine.updater.check_central_updates(emergency_only=False)
         self.refresh_data()
-        messagebox.showinfo("Definitions Verified", "Malware definitions verified. All active indicators and heuristic patterns are current.")
+        if res.get("status") == "UNCONFIGURED":
+            messagebox.showinfo(
+                "Definitions Verified (Local Mode)",
+                "Local malware definitions verified.\n\nNote: Centralized HTTPS update backend is not configured yet (using local/offline mode).",
+            )
+        elif res.get("success"):
+            messagebox.showinfo("Update Applied", res.get("message", "Signed update verified and applied."))
+        elif res.get("status") == "OK" and not res.get("update_available"):
+            messagebox.showinfo("Definitions Current", "All definitions match the latest centralized release.")
+        else:
+            messagebox.showwarning("Update Check Notice", res.get("error", "Could not complete centralized update check."))
+
+    def _on_check_emergency_updates(self) -> None:
+        res = self.engine.updater.check_central_updates(emergency_only=True)
+        self.refresh_data()
+        if res.get("status") == "UNCONFIGURED":
+            messagebox.showinfo("Emergency Update Check", "Centralized HTTPS update backend is not configured.")
+        elif res.get("success"):
+            messagebox.showinfo("Emergency Update Applied", res.get("message", "Emergency security update applied."))
+        elif res.get("status") == "OK" and not res.get("update_available"):
+            messagebox.showinfo("Emergency Update Check", "No pending emergency security updates.")
+        else:
+            messagebox.showwarning("Emergency Check Notice", res.get("error", "Emergency update check failed."))
+
+    def _on_save_central_config(self) -> None:
+        url = self.var_central_url.get().strip()
+        if url and not url.lower().startswith("https://"):
+            messagebox.showerror("Insecure URL Rejected", "Centralized update backend URL must use https:// (TLS 1.2+).")
+            return
+        settings = load_settings()
+        settings["central_update_url"] = url
+        settings["central_update_ring"] = self.var_central_ring.get().strip().upper() or "GA"
+        settings["central_update_weekly_enabled"] = bool(self.var_weekly_upd.get())
+        save_settings(settings)
+        self.engine.updater._central_client = None
+        self.refresh_data()
+        messagebox.showinfo("Backend Configuration Saved", "Centralized update settings saved.")
+
+    def _on_import_signed_pack(self) -> None:
+        pack_file = filedialog.askopenfilename(
+            title="Select Signed BI Antivirus Update Package (.biu / .json)",
+            filetypes=[("Signed Update Package", "*.biu *.json"), ("All Files", "*.*")],
+        )
+        if pack_file:
+            res = self.engine.updater.apply_offline_signed_package(Path(pack_file))
+            self.refresh_data()
+            if res.get("success"):
+                messagebox.showinfo("Signed Update Applied", res.get("message"))
+            else:
+                messagebox.showerror("Signature / Update Rejected", res.get("error"))
 
     def _on_import_pack(self) -> None:
         pack_file = filedialog.askopenfilename(

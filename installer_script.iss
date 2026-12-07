@@ -7,7 +7,7 @@
 #define MyAppPublisher "Black Intel Cyber Defense Platform"
 #define MyAppURL "https://github.com/jitendersainik2006-ops/BI-Antivirus"
 #define MyAppExeName "Launch_BIAntivirus.vbs"
-#define SourceDir "D:\bit defender"
+#define SourceDir "D:\BI-Antivirus"
 
 [Setup]
 ; Unique application GUID
@@ -22,7 +22,7 @@ DefaultDirName={autopf}\Black Intel\BI Antivirus
 DefaultGroupName={#MyAppName}
 AllowNoIcons=yes
 OutputDir={#SourceDir}\build\staging_installer
-OutputBaseFilename=BI_Antivirus_Enterprise_v1.1.0_Setup
+OutputBaseFilename=BI_Antivirus_Windows_v1.1.0_Setup
 SetupIconFile={#SourceDir}\bi_antivirus\resources\bi_antivirus.ico
 Compression=lzma2/max
 SolidCompression=yes
@@ -61,8 +61,8 @@ Source: "{#SourceDir}\requirements.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\bi_antivirus\resources\bi_antivirus.ico"; DestDir: "{app}"; Flags: ignoreversion
 
-; Core Python Modules (recursive, excluding bytecode and pycache)
-Source: "{#SourceDir}\bi_antivirus\*"; DestDir: "{app}\bi_antivirus"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "*.pyc,__pycache__,*.log"
+; Core Python Modules (recursive, excluding bytecode, pycache, tests, and secrets)
+Source: "{#SourceDir}\bi_antivirus\*"; DestDir: "{app}\bi_antivirus"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "*.pyc,__pycache__,*.log,*.env,*.key,*.pem,*.jks,tests,tests\*"
 
 ; Documentation & Shared Standards
 Source: "{#SourceDir}\docs\*"; DestDir: "{app}\docs"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -101,21 +101,21 @@ function IsPythonInstalled(): Boolean;
 var
   ResultCode: Integer;
 begin
-  // Check if python or pythonw responds on system
+  // Check if python or pythonw responds on system PATH or standard Python 3.10-3.13 install paths
   Result := Exec('cmd.exe', '/c where pythonw >nul 2>&1 || where python >nul 2>&1', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) and (ResultCode = 0);
   if not Result then
   begin
-    // Check local appdata path
-    Result := FileExists(ExpandConstant('{localappdata}\Programs\Python\Python312\pythonw.exe')) or
-              FileExists(ExpandConstant('{localappdata}\Programs\Python\Python311\pythonw.exe')) or
-              FileExists(ExpandConstant('{localappdata}\Programs\Python\Python310\pythonw.exe'));
+    Result := FileExists(ExpandConstant('{localappdata}\Programs\Python\Python313\python.exe')) or
+              FileExists(ExpandConstant('{localappdata}\Programs\Python\Python312\python.exe')) or
+              FileExists(ExpandConstant('{localappdata}\Programs\Python\Python311\python.exe')) or
+              FileExists(ExpandConstant('{localappdata}\Programs\Python\Python310\python.exe'));
   end;
 end;
 
 function InitializeSetup(): Boolean;
 begin
   Result := True;
-  if not IsPythonInstalled() then
+  if (not IsPythonInstalled()) and (not WizardSilent()) then
   begin
     if MsgBox('Python 3.10+ was not detected in your system PATH.' + #13#10 + #13#10 +
               'BI Antivirus can finish installation now, but requires Python 3.10 or higher to run.' + #13#10 +

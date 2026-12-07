@@ -81,6 +81,7 @@ class FileScanner:
                     "scan_type": self.scan_type,
                     "files_scanned": self.files_scanned,
                     "threats_count": len(self.threats_found),
+                    "skipped_files": self.skipped_files_count,
                     "current_file": self.current_file,
                     "elapsed_seconds": round(elapsed, 1),
                     "scan_rate_fps": rate,
@@ -139,6 +140,71 @@ class FileScanner:
 
         return targets
 
+    def get_accessible_fixed_drives(self) -> List[Path]:
+        """Safely enumerate accessible fixed local drives on Windows (DRIVE_FIXED = 3)."""
+        drives: List[Path] = []
+        if os.name == "nt":
+            try:
+                import ctypes
+                bitmask = ctypes.windll.kernel32.GetLogicalDrives()
+                for idx in range(26):
+                    if bitmask & (1 << idx):
+                        letter = chr(65 + idx)
+                        root_str = f"{letter}:\\"
+                        dtype = ctypes.windll.kernel32.GetDriveTypeW(root_str)
+                        if dtype == 3:  # DRIVE_FIXED
+                            p = Path(root_str)
+                            if p.exists():
+                                drives.append(p)
+            except Exception:
+                pass
+        if not drives:
+            sys_drive = os.environ.get("SystemDrive", "C:") + "\\"
+            if Path(sys_drive).exists():
+                drives.append(Path(sys_drive))
+        return drives
+
+    def get_system_scan_targets(self) -> List[Path]:
+        """Collect comprehensive System Scan targets: user libraries, ProgramData, Windows Temp, and fixed-drive hotspots."""
+        targets: List[Path] = []
+        seen: Set[str] = set()
+
+        def _add(p: Path) -> None:
+            key = str(p).lower()
+            if p.exists() and key not in seen:
+                seen.add(key)
+                targets.append(p)
+
+        user_home = Path(os.path.expanduser("~"))
+        if user_home.exists():
+            for sub in ["Documents", "Downloads", "Desktop", "Pictures", "AppData\\Local\\Temp"]:
+                _add(user_home / sub)
+            _add(user_home / "AppData" / "Roaming" / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Startup")
+
+        prog_data = os.environ.get("PROGRAMDATA")
+        if prog_data:
+            _add(Path(prog_data) / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Startup")
+
+        win_dir = Path(os.environ.get("SystemRoot", r"C:\Windows"))
+        _add(win_dir / "Temp")
+
+        # Enumerate accessible fixed drives and include top-level non-OS directories/files
+        for drv in self.get_accessible_fixed_drives():
+            try:
+                for entry in drv.iterdir():
+                    name_low = entry.name.lower()
+                    if name_low in ("windows", "$recycle.bin", "system volume information", "program files", "program files (x86)", "recovery"):
+                        continue
+                    if entry.is_file():
+                        _add(entry)
+            except (PermissionError, OSError):
+                continue
+
+        if PROJECT_ROOT.exists():
+            _add(PROJECT_ROOT)
+
+        return targets
+
     def scan_path(
         self,
         target_path: Path,
@@ -148,7 +214,26 @@ class FileScanner:
         """
         Execute scan on a specific file or folder.
         """
-        return self._run_scan_pipeline([target_path], scan_type=scan_type, progress_cb=progress_cb)
+        target = Path(target_path)
+        if not target.exists():
+            return {
+                "session_id": f"SCAN-{time.strftime('%Y%m%d%H%M%S')}-{uuid.uuid4().hex[:4]}",
+                "scan_type": scan_type,
+                "status": "INVALID_PATH",
+                "error": f"Target path does not exist or is inaccessible: {target}",
+                "duration_seconds": 0.0,
+                "files_scanned": 0,
+                "total_examined": 0,
+                "threats_count": 0,
+                "threats": [],
+                "bytes_scanned": 0,
+                "skipped_files": 0,
+                "inaccessible_files": 1,
+                "unsupported_files": 0,
+                "suspicious_files": 0,
+                "confirmed_detections": 0,
+            }
+        return self._run_scan_pipeline([target], scan_type=scan_type, progress_cb=progress_cb)
 
     def scan_custom(
         self,
@@ -172,20 +257,8 @@ class FileScanner:
         self,
         progress_cb: Optional[Callable[[Dict[str, Any]], None]] = None,
     ) -> Dict[str, Any]:
-        """Execute comprehensive Full Scan across user directories and drive roots."""
-        targets = []
-        user_home = Path(os.path.expanduser("~"))
-        if user_home.exists():
-            targets.append(user_home / "Documents")
-            targets.append(user_home / "Downloads")
-            targets.append(user_home / "Desktop")
-            targets.append(user_home / "Pictures")
-            targets.append(user_home / "AppData" / "Local" / "Temp")
-
-        # Also scan project root files
-        if PROJECT_ROOT.exists():
-            targets.append(PROJECT_ROOT)
-
+        """Execute comprehensive System Scan across user directories, Windows/ProgramData hotspots, and fixed drives."""
+        targets = self.get_system_scan_targets()
         return self._run_scan_pipeline(targets, scan_type=SCAN_TYPE_FULL, progress_cb=progress_cb)
 
     def scan_deep(

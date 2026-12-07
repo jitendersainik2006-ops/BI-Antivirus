@@ -39,7 +39,8 @@ fun DashboardScreen(
     onQuarantineClick: () -> Unit,
     onHistoryClick: () -> Unit,
     onLicenseClick: () -> Unit,
-    onSettingsClick: () -> Unit
+    onSettingsClick: () -> Unit,
+    onWebShieldClick: () -> Unit = {}
 ) {
     val scrollState = rememberScrollState()
     var showBreakdownDialog by remember { mutableStateOf(false) }
@@ -212,7 +213,7 @@ fun DashboardScreen(
                     }
 
                     Spacer(modifier = Modifier.height(16.dp))
-                    Divider(color = BorderSubtle)
+                    HorizontalDivider(color = BorderSubtle)
                     Spacer(modifier = Modifier.height(12.dp))
 
                     Row(
@@ -356,6 +357,27 @@ fun DashboardScreen(
                     onClick = onHistoryClick
                 )
             }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // Action Grid Row 5
+            Row(modifier = Modifier.fillMaxWidth()) {
+                ActionCard(
+                    title = "Web & Scam Shield",
+                    subtitle = "Phishing & link checker",
+                    icon = Icons.Default.Language,
+                    modifier = Modifier.weight(1f),
+                    onClick = onWebShieldClick
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+                ActionCard(
+                    title = "Membership & Key",
+                    subtitle = "Free / Premium license",
+                    icon = Icons.Default.VerifiedUser,
+                    modifier = Modifier.weight(1f),
+                    onClick = onLicenseClick
+                )
+            }
         }
 
         // Breakdown Dialog
@@ -403,7 +425,7 @@ fun DashboardScreen(
                                     fontSize = 13.sp
                                 )
                             }
-                            Divider(color = BorderSubtle, modifier = Modifier.padding(vertical = 4.dp))
+                            HorizontalDivider(color = BorderSubtle, modifier = Modifier.padding(vertical = 4.dp))
                         }
                     }
                 },

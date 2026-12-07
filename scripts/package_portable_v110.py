@@ -27,12 +27,11 @@ include_files = [
 ]
 
 data_files = [
-    "data/settings.json",
     "data/signatures.db",
 ]
 
 excluded_patterns = [
-    "__pycache__", ".pyc", ".git", ".log", "biantivirus-release.jks",
+    "__pycache__", ".pyc", ".git", ".log", ".env", "biantivirus-release.jks",
     "secure_credentials_vault", "test_vault", "vault"
 ]
 

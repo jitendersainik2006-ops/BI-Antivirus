@@ -118,7 +118,10 @@ class AntivirusEngine:
         self.updater = UpdateManager(sig_db=self.sig_db)
 
         # 12. Automated Scheduler
-        self.scheduler = ScanScheduler(on_trigger_scan=self._on_scheduled_scan_trigger)
+        self.scheduler = ScanScheduler(
+            on_trigger_scan=self._on_scheduled_scan_trigger,
+            is_scan_active=lambda: self.scanner.is_scanning,
+        )
 
         # 13. Voice Alert Sentinel
         self.voice: VoiceAlertService = voice_service
@@ -492,12 +495,26 @@ class AntivirusEngine:
         """Triggered when scheduler activates a recurring scan."""
         self.sec_logger.log_event("INFO", "SCHEDULER", f"Scheduled scan triggered: {scan_type}")
         if not self.scanner.is_scanning:
-            if scan_type == SCAN_TYPE_FULL:
-                self.start_full_scan()
-            else:
-                self.start_quick_scan()
+            try:
+                if scan_type == SCAN_TYPE_FULL:
+                    self.start_full_scan()
+                elif scan_type == SCAN_TYPE_DEEP:
+                    self.start_deep_scan()
+                else:
+                    self.start_quick_scan()
+            except PermissionError as e:
+                self.sec_logger.log_event("WARNING", "SCHEDULER", f"Scheduled {scan_type} scan skipped by licensing policy: {e}")
 
     # Scanning API
+    def start_scan(self, scan_type: str = SCAN_TYPE_QUICK, progress_cb: Optional[Callable[[Dict[str, Any]], None]] = None) -> str:
+        """Unified scan dispatcher supporting QUICK, FULL, and DEEP scan types."""
+        st = (scan_type or SCAN_TYPE_QUICK).upper()
+        if st == SCAN_TYPE_FULL:
+            return self.start_full_scan(progress_cb=progress_cb)
+        if st == SCAN_TYPE_DEEP:
+            return self.start_deep_scan(progress_cb=progress_cb)
+        return self.start_quick_scan(progress_cb=progress_cb)
+
     def start_quick_scan(self, progress_cb: Optional[Callable[[Dict[str, Any]], None]] = None) -> str:
         """Start Quick Scan in dedicated background worker thread."""
         allowed, reason = self.licensing.can_perform_scan(SCAN_TYPE_QUICK)
@@ -660,6 +677,10 @@ class AntivirusEngine:
             self.scanner.cancel_scan()
             self.sec_logger.log_event("WARNING", "SCANNER", "Active scan cancelled by user.")
             self._update_system_status()
+
+    def cancel_scan(self) -> None:
+        """Alias for stop_scan() used by GUI views."""
+        self.stop_scan()
 
     def run_vulnerability_audit(self) -> Dict[str, Any]:
         """Execute on-demand system vulnerability assessment."""
