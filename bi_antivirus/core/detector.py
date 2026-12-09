@@ -235,6 +235,10 @@ class ThreatDetector:
                 "detection_type": "SIGNATURE_HASH",
                 "description": known_threat["description"],
                 "risk_score": 100,
+                "confidence": 99,
+                "classification": "MALICIOUS",
+                "evidence": [f"SHA-256 matched known malware signature ({sha256_hash[:16]}...)"],
+                "recommended_action": "Quarantine this file immediately.",
                 "heuristic_flags": [],
             }
 
@@ -279,6 +283,10 @@ class ThreatDetector:
                     "detection_type": "SIGNATURE_PATTERN",
                     "description": top_match["description"],
                     "risk_score": 90,
+                    "confidence": 95,
+                    "classification": "MALICIOUS",
+                    "evidence": [f"Matched malware pattern rule: {m['rule_name']}" for m in valid_matches[:5]],
+                    "recommended_action": "Quarantine this file immediately and run a System Scan.",
                     "heuristic_flags": [m["rule_name"] for m in valid_matches],
                 }
 
@@ -355,18 +363,36 @@ class ThreatDetector:
                 risk_score += 75
                 heuristic_flags.append(f"MasqueradingSystemBinary:{clean_name}")
 
+        # Heuristic 4.6: Embedded Script / Obfuscation / Suspicious IP URL Check (executables & scripts only)
+        script_exts = {".ps1", ".vbs", ".js", ".bat", ".cmd", ".hta", ".py"}
+        if pe_info["is_pe"] or ext in EXECUTABLE_EXTENSIONS or ext in script_exts:
+            if re.search(rb"(?i)(powershell\s+.*-enc|invoke-expression|iex\s*\(|certutil\s+-urlcache)", sample_bytes):
+                risk_score += 45
+                heuristic_flags.append("EmbeddedObfuscatedScript")
+            if re.search(rb"https?://\d{1,3}(?:\.\d{1,3}){3}[:/]", sample_bytes):
+                risk_score += 25
+                heuristic_flags.append("SuspiciousDirectIPUrl")
+
         # Authenticode Signature Verification & Trust Damping
         authenticode_res = {"is_signed": False, "is_trusted": False, "status": "NOT_CHECKED"}
         if pe_info["is_pe"] or ext in EXECUTABLE_EXTENSIONS:
             authenticode_res = AuthenticodeVerifier.verify_file_signature(path)
             # If the binary has a trusted, valid digital signature from a trusted root CA:
             if authenticode_res.get("is_trusted") is True:
-                # Substantially damp entropy/generic false positive scores for trusted signed software
-                risk_score = max(0, risk_score - 45)
+                # Valid Authenticode-trusted binary: prevent false positives from legitimate API exports/entropy
+                high_conf_flags = [
+                    f for f in heuristic_flags
+                    if f.startswith("SuspiciousDoubleExtension") or f.startswith("MasqueradingSystemBinary") or f == "EmbeddedObfuscatedScript"
+                ]
+                if not high_conf_flags:
+                    risk_score = 0
+                else:
+                    risk_score = max(0, risk_score - 45)
             elif authenticode_res.get("status") in ("TAMPERED_DIGEST", "EXPLICITLY_DISTRUSTED"):
                 # If signature was deliberately tampered or explicitly revoked, elevate risk immediately
                 risk_score += 85
                 heuristic_flags.append(f"UntrustedSignature:{authenticode_res['status']}")
+            # Note: Expired or offline/unavailable certs do NOT increase risk_score (false-positive guard)
 
         # Risk Classification Assessment
         if risk_score >= 70:
@@ -384,6 +410,10 @@ class ThreatDetector:
                 "detection_type": "HEURISTIC_INDICATOR",
                 "description": f"Heuristic threat score: {risk_score}/100. Flags: {', '.join(heuristic_flags[:3])}",
                 "risk_score": min(risk_score, 100),
+                "confidence": min(95, max(70, risk_score)),
+                "classification": "MALICIOUS",
+                "evidence": list(heuristic_flags),
+                "recommended_action": "Quarantine this file and verify its publisher before running.",
                 "heuristic_flags": heuristic_flags,
                 "authenticode": authenticode_res,
             }
@@ -401,10 +431,15 @@ class ThreatDetector:
                 "detection_type": "HEURISTIC_SUSPICIOUS",
                 "description": f"Suspicious file indicators detected (Score: {risk_score}/100).",
                 "risk_score": risk_score,
+                "confidence": risk_score,
+                "classification": "SUSPICIOUS",
+                "evidence": list(heuristic_flags),
+                "recommended_action": "Inspect file origin carefully or quarantine if unrecognized.",
                 "heuristic_flags": heuristic_flags,
                 "authenticode": authenticode_res,
             }
 
+        classification = "VERIFIED" if authenticode_res.get("is_trusted") is True else "UNKNOWN"
         return {
             "file_path": str(path),
             "file_name": path.name,
@@ -414,6 +449,10 @@ class ThreatDetector:
             "is_threat": False,
             "severity": SEVERITY_CLEAN,
             "risk_score": risk_score,
+            "confidence": 95 if classification == "VERIFIED" else 15,
+            "classification": classification,
+            "evidence": ["Valid Authenticode signature verified."] if classification == "VERIFIED" else ["No malicious patterns or signatures found."],
+            "recommended_action": "No action required.",
             "heuristic_flags": heuristic_flags,
             "authenticode": authenticode_res,
         }

@@ -12,11 +12,15 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -31,6 +35,10 @@ fun OnboardingScreen(
     onActivateProtection: () -> Unit
 ) {
     val scrollState = rememberScrollState()
+    var revealed by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { revealed = true }
+    val crestScale by animateFloatAsState(targetValue = if (revealed) 1f else 0.72f, animationSpec = tween(550), label = "crestScale")
+    val crestAlpha by animateFloatAsState(targetValue = if (revealed) 1f else 0f, animationSpec = tween(550), label = "crestAlpha")
 
     Box(
         modifier = Modifier
@@ -53,10 +61,12 @@ fun OnboardingScreen(
         ) {
             Spacer(modifier = Modifier.height(24.dp))
 
-            // Brand Crest Icon - Official Black Intel Eagle Emblem
+            // Brand Crest Icon - Official Black Intel Eagle Emblem with Opening Animation
             Box(
                 modifier = Modifier
                     .size(96.dp)
+                    .scale(crestScale)
+                    .alpha(crestAlpha)
                     .clip(RoundedCornerShape(24.dp))
                     .background(BgCard)
                     .border(2.dp, GoldAccent, RoundedCornerShape(24.dp))

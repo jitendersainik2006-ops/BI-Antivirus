@@ -9,8 +9,14 @@ import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.lifecycle.lifecycleScope
 import com.biantivirus.security.BIAntivirusApp
@@ -68,6 +74,31 @@ class MainActivity : ComponentActivity() {
     private var lastBoostResult by mutableStateOf<com.biantivirus.security.core.BoostResult?>(null)
 
     private var currentScreen by mutableStateOf(CurrentScreen.DASHBOARD)
+    private val navigationStack = mutableStateListOf<CurrentScreen>()
+    private var showExitConfirmDialog by mutableStateOf(false)
+
+    private fun navigateTo(screen: CurrentScreen) {
+        if (currentScreen != screen) {
+            if (currentScreen != CurrentScreen.ONBOARDING) {
+                navigationStack.add(currentScreen)
+            }
+            currentScreen = screen
+        }
+    }
+
+    private fun navigateBack() {
+        when {
+            navigationStack.isNotEmpty() -> {
+                currentScreen = navigationStack.removeAt(navigationStack.lastIndex)
+            }
+            currentScreen != CurrentScreen.DASHBOARD && currentScreen != CurrentScreen.ONBOARDING -> {
+                currentScreen = CurrentScreen.DASHBOARD
+            }
+            else -> {
+                showExitConfirmDialog = true
+            }
+        }
+    }
     private var lastScanResult by mutableStateOf<ScanResult?>(null)
     private var isScanning by mutableStateOf(false)
     private var currentPosture by mutableStateOf<DevicePosture?>(null)
@@ -121,10 +152,15 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             BIAntivirusTheme {
+                BackHandler(enabled = true) {
+                    navigateBack()
+                }
+
                 when (currentScreen) {
                     CurrentScreen.ONBOARDING -> OnboardingScreen(
                         onActivateProtection = {
                             app.preferencesManager.isFirstRunCompleted = true
+                            navigationStack.clear()
                             currentScreen = CurrentScreen.DASHBOARD
                         }
                     )
@@ -133,7 +169,7 @@ class MainActivity : ComponentActivity() {
                         scoreReport = securityScoreReport,
                         licenseSummary = licenseSummary,
                         onScanAllAppsClick = {
-                            currentScreen = CurrentScreen.SCANNER
+                            navigateTo(CurrentScreen.SCANNER)
                             startAppScan()
                         },
                         onScanDocumentClick = { openDocumentLauncher.launch(arrayOf("*/*")) },
@@ -141,28 +177,28 @@ class MainActivity : ComponentActivity() {
                         onAuditPostureClick = {
                             currentPosture = postureAuditor.auditPosture()
                             refreshSecurityScore()
-                            currentScreen = CurrentScreen.POSTURE
+                            navigateTo(CurrentScreen.POSTURE)
                         },
                         onPrivacyClick = {
-                            currentScreen = CurrentScreen.PRIVACY
+                            navigateTo(CurrentScreen.PRIVACY)
                             runPrivacyAudit()
                         },
                         onOEMShieldClick = {
                             oemStatus = app.oemBackgroundManager.getBackgroundStatus()
-                            currentScreen = CurrentScreen.OEM_SHIELD
+                            navigateTo(CurrentScreen.OEM_SHIELD)
                         },
                         onQuarantineClick = {
                             quarantineRecords = app.quarantineManager.getActiveQuarantinedItems()
-                            currentScreen = CurrentScreen.QUARANTINE
+                            navigateTo(CurrentScreen.QUARANTINE)
                         },
-                        onHistoryClick = { currentScreen = CurrentScreen.HISTORY },
+                        onHistoryClick = { navigateTo(CurrentScreen.HISTORY) },
                         onLicenseClick = {
                             licenseSummary = app.licenseManager.getStatusSummary()
-                            currentScreen = CurrentScreen.LICENSE
+                            navigateTo(CurrentScreen.LICENSE)
                         },
-                        onSettingsClick = { currentScreen = CurrentScreen.SETTINGS },
-                        onWebShieldClick = { currentScreen = CurrentScreen.WEB_SHIELD },
-                        onRocketBoostClick = { currentScreen = CurrentScreen.ROCKET_BOOST }
+                        onSettingsClick = { navigateTo(CurrentScreen.SETTINGS) },
+                        onWebShieldClick = { navigateTo(CurrentScreen.WEB_SHIELD) },
+                        onRocketBoostClick = { navigateTo(CurrentScreen.ROCKET_BOOST) }
                     )
 
                     CurrentScreen.SCANNER -> ScannerScreen(
@@ -170,7 +206,7 @@ class MainActivity : ComponentActivity() {
                         isScanning = isScanning,
                         onPickFileClick = { openDocumentLauncher.launch(arrayOf("*/*")) },
                         onQuarantineClick = { result -> quarantineThreat(result) },
-                        onBackClick = { currentScreen = CurrentScreen.DASHBOARD },
+                        onBackClick = { navigateBack() },
                         isAppScanning = isAppScanning,
                         appScanProgress = appScanProgress,
                         appScanResults = appScanResults,
@@ -186,7 +222,7 @@ class MainActivity : ComponentActivity() {
                         val posture = currentPosture ?: postureAuditor.auditPosture().also { currentPosture = it }
                         PostureScreen(
                             posture = posture,
-                            onBackClick = { currentScreen = CurrentScreen.DASHBOARD }
+                            onBackClick = { navigateBack() }
                         )
                     }
 
@@ -206,7 +242,7 @@ class MainActivity : ComponentActivity() {
                                 val intent = app.privacyAuditor.createAppDetailsIntent(pkg)
                                 startActivity(intent)
                             },
-                            onBackClick = { currentScreen = CurrentScreen.DASHBOARD }
+                            onBackClick = { navigateBack() }
                         )
                     }
 
@@ -222,7 +258,7 @@ class MainActivity : ComponentActivity() {
                                     Toast.makeText(this, "Cannot launch settings: ${e.message}", Toast.LENGTH_SHORT).show()
                                 }
                             },
-                            onBackClick = { currentScreen = CurrentScreen.DASHBOARD }
+                            onBackClick = { navigateBack() }
                         )
                     }
 
@@ -230,7 +266,7 @@ class MainActivity : ComponentActivity() {
                         records = quarantineRecords,
                         onRestoreRecord = { record -> restoreQuarantinedRecord(record) },
                         onDeleteRecord = { record -> deleteQuarantinedRecord(record) },
-                        onBackClick = { currentScreen = CurrentScreen.DASHBOARD }
+                        onBackClick = { navigateBack() }
                     )
 
                     CurrentScreen.HISTORY -> HistoryScreen(
@@ -239,12 +275,12 @@ class MainActivity : ComponentActivity() {
                             app.historyDatabase.clearHistory()
                             Toast.makeText(this, "History cleared.", Toast.LENGTH_SHORT).show()
                         },
-                        onBackClick = { currentScreen = CurrentScreen.DASHBOARD }
+                        onBackClick = { navigateBack() }
                     )
 
                     CurrentScreen.SETTINGS -> SettingsScreen(
                         prefs = app.preferencesManager,
-                        onBackClick = { currentScreen = CurrentScreen.DASHBOARD }
+                        onBackClick = { navigateBack() }
                     )
 
                     CurrentScreen.LICENSE -> {
@@ -260,13 +296,13 @@ class MainActivity : ComponentActivity() {
                                 app.licenseManager.deactivate()
                                 licenseSummary = app.licenseManager.getStatusSummary()
                             },
-                            onBackClick = { currentScreen = CurrentScreen.DASHBOARD }
+                            onBackClick = { navigateBack() }
                         )
                     }
 
                     CurrentScreen.WEB_SHIELD -> WebShieldScreen(
                         auditor = webAuditor,
-                        onBackClick = { currentScreen = CurrentScreen.DASHBOARD }
+                        onBackClick = { navigateBack() }
                     )
 
                     CurrentScreen.ROCKET_BOOST -> RocketBoostScreen(
@@ -284,7 +320,35 @@ class MainActivity : ComponentActivity() {
                         },
                         onConfirmRocketBoost = { runRocketBoost() },
                         onIssueActionClick = { issue -> handleSmartIssueAction(issue) },
-                        onBackClick = { currentScreen = CurrentScreen.DASHBOARD }
+                        onBackClick = { navigateBack() }
+                    )
+                }
+
+                if (showExitConfirmDialog) {
+                    AlertDialog(
+                        onDismissRequest = { showExitConfirmDialog = false },
+                        containerColor = com.biantivirus.security.ui.theme.BgCard,
+                        titleContentColor = com.biantivirus.security.ui.theme.GoldAccent,
+                        textContentColor = com.biantivirus.security.ui.theme.TextPrimary,
+                        title = { Text("Exit BI Antivirus?") },
+                        text = { Text("Are you sure you want to close BI Antivirus? Any active user-initiated scan will stop.") },
+                        confirmButton = {
+                            Button(
+                                onClick = {
+                                    showExitConfirmDialog = false
+                                    finish()
+                                },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = com.biantivirus.security.ui.theme.GoldAccent,
+                                    contentColor = com.biantivirus.security.ui.theme.BgDarkest
+                                )
+                            ) { Text("Exit") }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { showExitConfirmDialog = false }) {
+                                Text("Stay", color = com.biantivirus.security.ui.theme.TextSecondary)
+                            }
+                        }
                     )
                 }
             }

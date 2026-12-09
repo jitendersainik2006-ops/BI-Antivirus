@@ -221,16 +221,48 @@ class PaymentVerificationClient:
     that returns a cryptographically signed BI-LIC-V2.* token upon verified payment.
     """
 
-    def __init__(self, endpoint_url: Optional[str] = None):
+    def __init__(self, endpoint_url: Optional[str] = None, transactions_path: Optional[Path] = None):
         self.endpoint_url = (endpoint_url or os.environ.get("BI_PAYMENT_VERIFY_URL", "")).strip()
+        self.transactions_path = Path(transactions_path or (DATA_DIR / "payment_transactions.json"))
 
     def is_configured(self) -> bool:
         return bool(self.endpoint_url and self.endpoint_url.startswith("https://"))
 
+    def _load_transactions(self) -> list:
+        if not self.transactions_path.exists():
+            return []
+        try:
+            data = json.loads(self.transactions_path.read_text(encoding="utf-8"))
+            return data if isinstance(data, list) else []
+        except Exception:
+            return []
+
+    def _save_transaction(self, receipt_id: str, plan_id: str, status: str, message: str) -> None:
+        txs = self._load_transactions()
+        txs.insert(0, {
+            "transaction_id": receipt_id.strip(),
+            "plan_id": plan_id,
+            "status": status,
+            "message": message,
+            "timestamp": int(time.time()),
+        })
+        self.transactions_path.parent.mkdir(parents=True, exist_ok=True)
+        self.transactions_path.write_text(json.dumps(txs[:100], indent=2), encoding="utf-8")
+
+    def get_transaction_history(self) -> list:
+        return self._load_transactions()
+
+    def is_duplicate_receipt(self, receipt_id: str) -> bool:
+        clean = (receipt_id or "").strip()
+        if not clean:
+            return False
+        return any(tx.get("transaction_id") == clean and tx.get("status") == "VERIFIED" for tx in self._load_transactions())
+
     def verify_receipt(self, plan_id: str, receipt_id: str) -> Dict[str, Any]:
         """
         Verify a payment receipt with the trusted backend.
-        Returns a structured result dict; never fabricates payment success.
+        Enforces duplicate receipt protection, never stores raw card data,
+        and never fabricates payment success when unconfigured.
         """
         plan_clean = (plan_id or "").strip().lower()
         if plan_clean not in ("monthly", "yearly"):
@@ -261,28 +293,46 @@ class PaymentVerificationClient:
                 "license_token": None,
             }
 
+        clean_receipt = receipt_id.strip()
+        if self.is_duplicate_receipt(clean_receipt):
+            return {
+                "status": "DUPLICATE_TRANSACTION",
+                "verified": False,
+                "message": f"Receipt '{clean_receipt}' was already verified and processed.",
+                "license_token": None,
+            }
+
         try:
             import urllib.request
             req = urllib.request.Request(
                 self.endpoint_url,
-                data=json.dumps({"plan_id": plan_clean, "receipt_id": receipt_id.strip()}).encode("utf-8"),
+                data=json.dumps({"plan_id": plan_clean, "receipt_id": clean_receipt}).encode("utf-8"),
                 headers={"Content-Type": "application/json"},
                 method="POST",
             )
             with urllib.request.urlopen(req, timeout=10) as resp:
                 body = json.loads(resp.read().decode("utf-8"))
                 token = body.get("license_token")
+                srv_status = str(body.get("status", "")).upper()
                 if body.get("verified") and token:
+                    msg = body.get("message", "Payment receipt verified by server.")
+                    self._save_transaction(clean_receipt, plan_clean, "VERIFIED", msg)
                     return {
                         "status": "VERIFIED",
                         "verified": True,
-                        "message": body.get("message", "Payment receipt verified by server."),
+                        "message": msg,
                         "license_token": token,
                     }
+                if srv_status == "PENDING":
+                    msg = body.get("message", "Payment is pending confirmation from provider.")
+                    self._save_transaction(clean_receipt, plan_clean, "PENDING", msg)
+                    return {"status": "PENDING", "verified": False, "message": msg, "license_token": None}
+                msg = body.get("message", "Server rejected payment receipt.")
+                self._save_transaction(clean_receipt, plan_clean, "FAILED", msg)
                 return {
                     "status": "REJECTED",
                     "verified": False,
-                    "message": body.get("message", "Server rejected payment receipt."),
+                    "message": msg,
                     "license_token": None,
                 }
         except Exception as e:
@@ -292,6 +342,16 @@ class PaymentVerificationClient:
                 "message": f"Unable to reach payment verification server: {e}",
                 "license_token": None,
             }
+
+    def restore_purchase(self, receipt_or_token: str, plan_id: str = "yearly") -> Dict[str, Any]:
+        """Restore Premium membership via a signed BI-LIC-V2 token or server-verified receipt."""
+        clean = (receipt_or_token or "").strip()
+        if clean.startswith("BI-LIC-V2."):
+            valid, tier, payload, msg = validate_license_token(clean)
+            if valid and tier == EDITION_PREMIUM:
+                return {"status": "RESTORED", "verified": True, "message": msg, "license_token": clean}
+            return {"status": "INVALID_TOKEN", "verified": False, "message": msg, "license_token": None}
+        return self.verify_receipt(plan_id=plan_id, receipt_id=clean)
 
 
 class LicenseManager:

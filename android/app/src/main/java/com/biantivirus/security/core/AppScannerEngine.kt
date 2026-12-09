@@ -14,6 +14,14 @@ import java.io.FileInputStream
 import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.zip.ZipFile
+
+enum class AppClassification {
+    VERIFIED,
+    UNKNOWN,
+    SUSPICIOUS,
+    MALICIOUS
+}
 
 data class InstalledAppThreat(
     val packageName: String,
@@ -32,7 +40,11 @@ data class InstalledAppThreat(
     val matchedRules: List<String>,
     val suspiciousPermissions: List<String>,
     val confidenceScore: Int = 0,
-    val explainableReason: String = ""
+    val explainableReason: String = "",
+    val signingCertSha256: String = "",
+    val classification: AppClassification = AppClassification.UNKNOWN,
+    val evidence: List<String> = emptyList(),
+    val recommendedAction: String = "No action required."
 )
 
 data class AppScanProgress(
@@ -77,6 +89,7 @@ class AppScannerEngine(
 
     fun scanAllApps(
         includeSystemApps: Boolean = false,
+        selectedPackages: Set<String>? = null,
         onProgress: ((AppScanProgress) -> Unit)? = null
     ): List<InstalledAppThreat> {
         cancelRequested.set(false)
@@ -95,10 +108,14 @@ class AppScannerEngine(
             emptyList<PackageInfo>()
         }
 
-        // Filter: prioritize third-party apps, optionally scan system apps
+        // Filter: selected packages if specified, otherwise prioritize third-party apps
         val targetPackages = allPackages.filter { pkg ->
-            val isSystem = (pkg.applicationInfo?.flags?.and(ApplicationInfo.FLAG_SYSTEM) ?: 0) != 0
-            includeSystemApps || !isSystem
+            if (selectedPackages != null) {
+                pkg.packageName in selectedPackages
+            } else {
+                val isSystem = (pkg.applicationInfo?.flags?.and(ApplicationInfo.FLAG_SYSTEM) ?: 0) != 0
+                includeSystemApps || !isSystem
+            }
         }
 
         val total = targetPackages.size
@@ -277,6 +294,65 @@ class AppScannerEngine(
             matchedRules.add("UPDATE_SEC:UNKNOWN_INSTALL_SOURCE")
         }
 
+        // 4. Signing Certificate Identity & Repackaging / Clone Check
+        val certSha256 = extractSigningCertSha256(pkg)
+        val trustedExpected = TRUSTED_OFFICIAL_SIGNERS[pkg.packageName]
+        val evidence = mutableListOf<String>()
+        evidence.addAll(matchedRules)
+
+        var classification = when (verdict) {
+            ScanVerdict.THREAT_DETECTED -> AppClassification.MALICIOUS
+            ScanVerdict.SUSPICIOUS -> AppClassification.SUSPICIOUS
+            else -> AppClassification.UNKNOWN
+        }
+
+        if (trustedExpected != null && certSha256.isNotEmpty()) {
+            if (!certSha256.equals(trustedExpected, ignoreCase = true)) {
+                verdict = ScanVerdict.THREAT_DETECTED
+                classification = AppClassification.MALICIOUS
+                threatName = "Trojan.AndroidOS.RepackagedClone"
+                threatFamily = "RepackagedApp"
+                severity = ThreatSeverity.CRITICAL
+                confidence = 95
+                val cloneRule = "SIG:REPACKAGED_CLONE_CERT_MISMATCH"
+                matchedRules.add(cloneRule)
+                evidence.add(cloneRule)
+                reason = "Package '${pkg.packageName}' signing certificate ($certSha256) does not match the official publisher signature. Likely repackaged or cloned."
+            } else if (verdict == ScanVerdict.CLEAN) {
+                classification = AppClassification.VERIFIED
+                confidence = 95
+                evidence.add("CERT:OFFICIAL_PUBLISHER_VERIFIED")
+            }
+        } else if (isSystem && verdict == ScanVerdict.CLEAN) {
+            classification = AppClassification.VERIFIED
+            evidence.add("SYSTEM_SIGNED_PACKAGE")
+        }
+
+        // 5. Static APK Archive Inspection (embedded payloads in assets/)
+        if (apkFile.exists() && apkFile.canRead()) {
+            val embeddedPayloads = inspectApkEmbeddedPayloads(apkFile)
+            if (embeddedPayloads.isNotEmpty()) {
+                matchedRules.add("STATIC:EMBEDDED_APK_OR_DEX_IN_ASSETS (${embeddedPayloads.joinToString()})")
+                evidence.addAll(embeddedPayloads.map { "EMBEDDED_ASSET:$it" })
+                if (verdict == ScanVerdict.CLEAN) {
+                    verdict = ScanVerdict.SUSPICIOUS
+                    classification = AppClassification.SUSPICIOUS
+                    threatName = "Dropper.AndroidOS.EmbeddedPayload"
+                    threatFamily = "Dropper"
+                    severity = ThreatSeverity.HIGH
+                    confidence = 75
+                    reason = "APK contains hidden executable/DEX/APK payloads inside assets/: ${embeddedPayloads.joinToString()}"
+                }
+            }
+        }
+
+        val recommendedAction = when (classification) {
+            AppClassification.MALICIOUS -> "Uninstall this application immediately and avoid granting permissions."
+            AppClassification.SUSPICIOUS -> "Review permissions and verify the install source before continuing to use this app."
+            AppClassification.VERIFIED -> "Verified official package. No action required."
+            AppClassification.UNKNOWN -> "No malicious indicators found (unverified third-party signer). Keep app updated from trusted stores."
+        }
+
         val result = InstalledAppThreat(
             packageName = pkg.packageName,
             appName = appName,
@@ -294,7 +370,11 @@ class AppScannerEngine(
             matchedRules = matchedRules,
             suspiciousPermissions = suspiciousPerms,
             confidenceScore = confidence,
-            explainableReason = reason
+            explainableReason = reason,
+            signingCertSha256 = certSha256,
+            classification = classification,
+            evidence = evidence,
+            recommendedAction = recommendedAction
         )
 
         if (verdict != ScanVerdict.CLEAN) {
@@ -353,5 +433,44 @@ class AppScannerEngine(
         } catch (_: Exception) {
             null
         }
+    }
+
+    fun extractSigningCertSha256(pkg: PackageInfo): String {
+        return try {
+            val sigBytes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                pkg.signingInfo?.apkContentsSigners?.firstOrNull()?.toByteArray()
+            } else {
+                @Suppress("DEPRECATION")
+                pkg.signatures?.firstOrNull()?.toByteArray()
+            } ?: return ""
+            val digest = MessageDigest.getInstance("SHA-256").digest(sigBytes)
+            digest.joinToString("") { "%02x".format(it) }
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
+    fun inspectApkEmbeddedPayloads(apkFile: File): List<String> {
+        val findings = mutableListOf<String>()
+        try {
+            ZipFile(apkFile).use { zip ->
+                val entries = zip.entries()
+                while (entries.hasMoreElements()) {
+                    val entry = entries.nextElement()
+                    val name = entry.name.lowercase()
+                    if (name.startsWith("assets/") && (name.endsWith(".apk") || name.endsWith(".dex") || name.endsWith(".elf"))) {
+                        findings.add(entry.name)
+                    }
+                }
+            }
+        } catch (_: Exception) {
+        }
+        return findings
+    }
+
+    companion object {
+        val TRUSTED_OFFICIAL_SIGNERS: Map<String, String> = mapOf(
+            "com.biantivirus.security" to "246a5726817e1afb96b3f107ca00e88a76636f62c3d50109ad9f0e1109641917"
+        )
     }
 }
