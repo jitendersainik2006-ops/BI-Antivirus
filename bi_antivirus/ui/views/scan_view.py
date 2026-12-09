@@ -18,6 +18,7 @@ from bi_antivirus.config import (
     EDITION_FREE,
     EDITION_PREMIUM,
 )
+from bi_antivirus.ui.widgets.cards import CircularScanRing
 
 
 class ScanView(tk.Frame):
@@ -196,13 +197,19 @@ class ScanView(tk.Frame):
         )
         self.scan_desc_lbl.pack(fill="x", pady=(8, 10))
 
-        # Progress bar
+        # Progress bar + Circular Scan Ring
+        prog_row = tk.Frame(header_frame, bg=THEME["bg_panel"])
+        prog_row.pack(fill="x", pady=(0, 10))
+
+        self.scan_ring = CircularScanRing(prog_row, size=40)
+        self.scan_ring.pack(side="left", padx=(0, 10))
+
         self.progress_bar = ttk.Progressbar(
-            header_frame,
+            prog_row,
             style="Cyber.Horizontal.TProgressbar",
             mode="indeterminate",
         )
-        self.progress_bar.pack(fill="x", pady=(0, 10))
+        self.progress_bar.pack(side="left", fill="x", expand=True)
 
         # Current File Ticker
         ticker_frame = tk.Frame(header_frame, bg=THEME["bg_input"], padx=10, pady=6)
@@ -275,6 +282,14 @@ class ScanView(tk.Frame):
             command=self._on_cancel,
         )
         self.btn_cancel.pack(side="right")
+
+        self.btn_pause_resume = ttk.Button(
+            telemetry_row,
+            text="⏸ Pause",
+            style="Secondary.TButton",
+            command=self._on_toggle_pause,
+        )
+        self.btn_pause_resume.pack(side="right", padx=(0, 8))
 
         # 2. Completion Summary Card (Hidden when idle/scanning, shown on finish)
         self.summary_frame = tk.Frame(self, bg=THEME["bg_panel"], padx=16, pady=12)
@@ -361,7 +376,16 @@ class ScanView(tk.Frame):
             style="Primary.TButton",
             command=self._on_quarantine_selected,
         )
-        self.btn_quarantine.pack(side="left", padx=(0, 14))
+        self.btn_quarantine.pack(side="left", padx=(0, 8))
+
+        self.btn_threat_details = ttk.Button(
+            action_bar,
+            text="🔍 View Threat Details",
+            style="Secondary.TButton",
+            command=self._on_view_threat_details,
+        )
+        self.btn_threat_details.pack(side="left", padx=(0, 14))
+        self.tree.bind("<Double-1>", lambda _e: self._on_view_threat_details())
 
         self.help_lbl = tk.Label(
             action_bar,
@@ -865,12 +889,23 @@ class ScanView(tk.Frame):
         scan_type = p.get("scan_type", "Standard")
         threats_n = p.get("threats_count", 0)
 
+        if hasattr(self, "scan_ring"):
+            self.scan_ring.set_state(is_scanning=is_scanning and not p.get("is_paused", False), threats=threats_n)
+
         if is_scanning:
             self.summary_frame.pack_forget()
+            is_paused = p.get("is_paused", False)
             if str(self.progress_bar.cget("mode")) != "indeterminate":
                 self.progress_bar.config(mode="indeterminate")
-            self.progress_bar.step(3)
-            self.scan_desc_lbl.config(text=f"Scanning in progress ({scan_type} Scan)...")
+            if not is_paused:
+                self.progress_bar.step(3)
+                self.scan_desc_lbl.config(text=f"Scanning in progress ({scan_type} Scan)...")
+                if hasattr(self, "btn_pause_resume"):
+                    self.btn_pause_resume.config(text="⏸ Pause")
+            else:
+                self.scan_desc_lbl.config(text=f"Scan paused ({scan_type} Scan) — Click Resume to continue.")
+                if hasattr(self, "btn_pause_resume"):
+                    self.btn_pause_resume.config(text="▶ Resume")
             self.btn_run_quick.state(["disabled"])
             self.btn_run_full.state(["disabled"])
             self.btn_run_deep.state(["disabled"])
@@ -881,6 +916,8 @@ class ScanView(tk.Frame):
             self.btn_run_full.state(["!disabled"])
             self.btn_run_deep.state(["!disabled"])
             self.btn_run_custom.state(["!disabled"])
+            if hasattr(self, "btn_pause_resume"):
+                self.btn_pause_resume.config(text="⏸ Pause")
             self._update_quota_display()
 
             # Show completion summary
@@ -897,6 +934,14 @@ class ScanView(tk.Frame):
                     fg=THEME["text_primary"],
                 )
             else:
+                arch_n = p.get("archives_inspected", 0)
+                cache_n = p.get("cached_hits", 0)
+                extra = []
+                if arch_n:
+                    extra.append(f"{arch_n} archive(s) inspected")
+                if cache_n:
+                    extra.append(f"{cache_n} unchanged cached")
+                extra_txt = f" ({', '.join(extra)})" if extra else ""
                 self.scan_desc_lbl.config(text=f"Scan completed: All {p.get('files_scanned', 0):,} files evaluated clean. Zero threats detected.")
                 self.summary_icon.config(text="✓", fg=THEME["status_safe"])
                 self.summary_title.config(
@@ -904,13 +949,16 @@ class ScanView(tk.Frame):
                     fg=THEME["status_safe"],
                 )
                 self.summary_detail.config(
-                    text=f"Evaluated {p.get('files_scanned', 0):,} files in {p.get('elapsed_seconds', 0.0):.1f}s. Your computer is clean and safe.",
+                    text=f"Evaluated {p.get('files_scanned', 0):,} files{extra_txt} in {p.get('elapsed_seconds', 0.0):.1f}s. Your computer is clean and safe.",
                     fg=THEME["text_secondary"],
                 )
 
         file_disp = p.get("current_file", "")
         if len(file_disp) > 80:
             file_disp = "..." + file_disp[-77:]
+        if hasattr(self, "scan_ring"):
+            self.scan_ring.set_state(is_scanning=is_scanning and not p.get("is_paused", False), threats=threats_n)
+
         if is_scanning:
             self.current_file_lbl.config(text=f"Scanning: {file_disp}")
         else:
@@ -968,6 +1016,19 @@ class ScanView(tk.Frame):
         else:
             self.metric_threats.config(text="Threats Found: 0", fg=THEME["status_safe"])
 
+    def _on_toggle_pause(self) -> None:
+        scanner = getattr(self.engine, "scanner", None)
+        if not scanner or not getattr(scanner, "is_scanning", False):
+            return
+        if getattr(scanner, "is_paused", False):
+            scanner.resume_scan()
+            self.btn_pause_resume.config(text="⏸ Pause")
+            self.scan_desc_lbl.config(text="Scan resumed.")
+        else:
+            scanner.pause_scan()
+            self.btn_pause_resume.config(text="▶ Resume")
+            self.scan_desc_lbl.config(text="Scan paused — Click Resume to continue.")
+
     def _on_cancel(self) -> None:
         if messagebox.askyesno("Stop Scan", "Are you sure you want to stop the current scan?"):
             self.engine.cancel_scan()
@@ -1023,3 +1084,83 @@ class ScanView(tk.Frame):
             self.tree.delete(selected[0])
         else:
             messagebox.showerror("Quarantine Error", f"Failed isolating threat: {res.get('error')}")
+
+    def _on_view_threat_details(self) -> None:
+        selected = self.tree.selection()
+        if not selected:
+            messagebox.showinfo("Threat Details", "Please select a detected threat row to inspect its details.")
+            return
+        values = self.tree.item(selected[0]).get("values", [])
+        if not values:
+            return
+        file_path_str = values[4]
+        target = next(
+            (t for t in getattr(self.engine.scanner, "threats_found", []) if t.get("file_path") == file_path_str),
+            None,
+        )
+        if not target:
+            target = {
+                "threat_name": values[1],
+                "threat_family": values[2],
+                "severity": values[0],
+                "file_path": file_path_str,
+                "classification": "SUSPICIOUS",
+                "confidence": 75,
+                "evidence": ["Flagged during scan session"],
+                "recommended_action": "Quarantine this file if unrecognized.",
+            }
+
+        dlg = tk.Toplevel(self)
+        dlg.title(f"Threat Report — {target.get('threat_name', 'Unknown')}")
+        dlg.geometry("620x460")
+        dlg.configure(bg=THEME["bg_darkest"])
+        dlg.transient(self)
+        dlg.grab_set()
+
+        hdr = tk.Frame(dlg, bg=THEME["bg_panel"], padx=16, pady=12)
+        hdr.pack(fill="x", padx=14, pady=(14, 8))
+        hdr.configure(highlightbackground=THEME["border_highlight"], highlightthickness=1)
+        tk.Label(
+            hdr,
+            text=target.get("threat_name", "Unknown Threat"),
+            bg=THEME["bg_panel"],
+            fg=THEME["status_threat"],
+            font=(THEME["font_family"], 12, "bold"),
+            anchor="w",
+        ).pack(fill="x")
+        tk.Label(
+            hdr,
+            text=(
+                f"Classification: {target.get('classification', 'MALICIOUS')}  |  "
+                f"Severity: {target.get('severity', 'HIGH')}  |  "
+                f"Confidence: {target.get('confidence', target.get('risk_score', 0))}%"
+            ),
+            bg=THEME["bg_panel"],
+            fg=THEME["accent_primary"],
+            font=(THEME["font_family"], 9, "bold"),
+            anchor="w",
+        ).pack(fill="x", pady=(4, 0))
+
+        body = tk.Frame(dlg, bg=THEME["bg_panel"], padx=16, pady=12)
+        body.pack(fill="both", expand=True, padx=14, pady=4)
+        ev_lines = "\n".join(f"• {e}" for e in (target.get("evidence") or target.get("heuristic_flags") or ["Signature/heuristic match"]))
+        detail_txt = (
+            f"Location:\n{target.get('file_path', 'N/A')}\n\n"
+            f"SHA-256:\n{target.get('file_hash', 'N/A')}\n\n"
+            f"Detection Evidence:\n{ev_lines}\n\n"
+            f"Recommended Action:\n{target.get('recommended_action', 'Quarantine this file immediately.')}"
+        )
+        tk.Label(
+            body,
+            text=detail_txt,
+            bg=THEME["bg_panel"],
+            fg=THEME["text_primary"],
+            font=(THEME["font_family"], 9),
+            justify="left",
+            anchor="nw",
+            wraplength=560,
+        ).pack(fill="both", expand=True)
+
+        btns = tk.Frame(dlg, bg=THEME["bg_darkest"], padx=14, pady=10)
+        btns.pack(fill="x")
+        ttk.Button(btns, text="Close", style="Secondary.TButton", command=dlg.destroy).pack(side="right")

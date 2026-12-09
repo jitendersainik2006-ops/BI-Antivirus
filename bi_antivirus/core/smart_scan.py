@@ -12,6 +12,7 @@ for HKCU startup entries and reversible Quarantine for threats.
 """
 
 import ctypes
+import hashlib
 import json
 import logging
 import os
@@ -88,6 +89,8 @@ class SmartScanReport:
     memory_summary: Dict[str, Any]
     access_notes: List[str] = field(default_factory=list)
     cancelled: bool = False
+    duplicate_temp_count: int = 0
+    duplicate_temp_bytes: int = 0
 
 
 class SmartScanEngine:
@@ -239,6 +242,9 @@ class SmartScanEngine:
         files_scanned = 0
         junk_files: List[Dict[str, Any]] = []
         junk_bytes = 0
+        dup_temp_count = 0
+        dup_temp_bytes = 0
+        seen_temp_hashes: Dict[tuple, str] = {}
 
         def report_prog(pct: int, msg: str) -> None:
             if progress_cb:
@@ -310,6 +316,14 @@ class SmartScanEngine:
                                 sz = item.stat().st_size
                                 junk_bytes += sz
                                 junk_files.append({"path": str(item), "size": sz})
+                                if 0 < sz <= 10 * 1024 * 1024:
+                                    with open(item, "rb") as tf:
+                                        sig = (sz, hashlib.sha256(tf.read(65536)).hexdigest())
+                                    if sig in seen_temp_hashes:
+                                        dup_temp_count += 1
+                                        dup_temp_bytes += sz
+                                    else:
+                                        seen_temp_hashes[sig] = str(item)
                             except Exception:
                                 pass
                 except PermissionError:
@@ -381,6 +395,21 @@ class SmartScanEngine:
                     )
                 )
 
+        if memory.get("percent_used", 0) >= 88:
+            issues.append(
+                SmartScanIssue(
+                    issue_id="MEM-HIGH-USAGE",
+                    title=f"High Memory Usage ({memory['percent_used']}%)",
+                    category="PERFORMANCE",
+                    severity=SEVERITY_LOW,
+                    location="System RAM",
+                    explanation=f"Available RAM is {memory.get('available_mb', 0)} MB of {memory.get('total_mb', 0)} MB.",
+                    recommendation="Close unused browser tabs or background apps; BI Antivirus will never terminate system processes automatically.",
+                    auto_fixable=False,
+                    fix_action="MANUAL_ONLY",
+                )
+            )
+
         cancelled = bool(cancel_event and cancel_event.is_set())
         score = self.calculate_health_score(issues)
         status_label = "OPTIMAL" if score >= 85 else ("ATTENTION NEEDED" if score >= 60 else "AT RISK")
@@ -399,6 +428,8 @@ class SmartScanEngine:
             memory_summary=memory,
             access_notes=access_notes,
             cancelled=cancelled,
+            duplicate_temp_count=dup_temp_count,
+            duplicate_temp_bytes=dup_temp_bytes,
         )
 
     @staticmethod

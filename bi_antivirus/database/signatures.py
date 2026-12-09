@@ -226,6 +226,41 @@ class SignatureDatabase:
                     SEVERITY_MEDIUM,
                     "Heuristic: Registry autorun persistence string",
                 ),
+                (
+                    "RULE_REFLECTIVE_ASSEMBLY_LOAD",
+                    FAMILY_DROPPER,
+                    r"(?i)\[?System\.Reflection\.Assembly\]?::Load\s*\(",
+                    SEVERITY_HIGH,
+                    "Heuristic: In-memory .NET reflective assembly loader",
+                ),
+                (
+                    "RULE_AMSI_BYPASS_INDICATOR",
+                    FAMILY_DROPPER,
+                    r"(?i)AmsiUtils.*amsiInitFailed|amsi\.dll.*VirtualProtect",
+                    SEVERITY_CRITICAL,
+                    "Heuristic: AMSI security bypass attempt indicator",
+                ),
+                (
+                    "RULE_DEFENDER_EXCLUSION_TAMPER",
+                    FAMILY_TROJAN,
+                    r"(?i)(Add-MpPreference|Set-MpPreference)\s+.*(-ExclusionPath|-DisableRealtimeMonitoring)",
+                    SEVERITY_HIGH,
+                    "Heuristic: Windows Defender exclusion or protection tampering command",
+                ),
+                (
+                    "RULE_JS_OBFUSCATED_EVAL",
+                    FAMILY_DROPPER,
+                    r"(?i)eval\s*\(\s*(unescape|atob|String\.fromCharCode)\s*\(",
+                    SEVERITY_HIGH,
+                    "Heuristic: Obfuscated JavaScript eval payload decoder",
+                ),
+                (
+                    "RULE_VBS_ADODB_DROPPER",
+                    FAMILY_DROPPER,
+                    r"(?is)CreateObject\s*\(\s*[\"']ADODB\.Stream[\"']\s*\).*SaveToFile",
+                    SEVERITY_HIGH,
+                    "Heuristic: VBScript ADODB.Stream binary dropper pattern",
+                ),
             ]
 
             for rule, fam, pat, sev, desc in patterns:
@@ -441,3 +476,33 @@ class SignatureDatabase:
             conn.commit()
         self.invalidate_pattern_cache()
         return imported_count
+
+    def apply_incremental_signatures(
+        self,
+        json_string: str,
+        expected_sha256: Optional[str] = None,
+        source_attribution: str = "BI Antivirus Verified Offline Update",
+    ) -> Dict[str, Any]:
+        """Verify payload SHA-256 (if provided) and apply incremental threat intelligence updates."""
+        import hashlib
+        from datetime import datetime, timezone
+
+        actual_sha = hashlib.sha256(json_string.encode("utf-8")).hexdigest().lower()
+        if expected_sha256 and actual_sha != expected_sha256.strip().lower():
+            return {
+                "success": False,
+                "error": f"Database integrity verification failed (expected {expected_sha256[:12]}..., got {actual_sha[:12]}...).",
+            }
+        imported = self.import_signatures_json(json_string)
+        now_utc = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        with self._get_connection() as conn:
+            conn.execute("INSERT OR REPLACE INTO db_metadata (key, value) VALUES ('source_attribution', ?)", (source_attribution,))
+            conn.execute("INSERT OR REPLACE INTO db_metadata (key, value) VALUES ('last_updated_utc', ?)", (now_utc,))
+            conn.commit()
+        return {
+            "success": True,
+            "imported_count": imported,
+            "sha256": actual_sha,
+            "source_attribution": source_attribution,
+            "last_updated_utc": now_utc,
+        }

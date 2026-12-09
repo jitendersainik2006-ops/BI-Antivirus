@@ -27,6 +27,7 @@ IP_HOST_PATTERN = re.compile(r"^(\d{1,3}\.){3}\d{1,3}(:\d+)?$")
 
 # Phishing parameter heuristics in query strings
 PHISHING_QUERY_PATTERN = re.compile(r"(?i)(pass(word)?|pin|secret|token|ssn|auth_key)=")
+REDIRECT_QUERY_PATTERN = re.compile(r"(?i)(redirect|url|next|target|redir|return_to)=https?(://|%3a)")
 
 # Content and Threat Categories
 CATEGORY_KEYWORDS = {
@@ -102,10 +103,13 @@ class WebProtection:
                 reasons.append(f"High-risk top level domain: {tld}")
                 break
 
-        # Check 2.3: Phishing query parameters
+        # Check 2.3: Phishing & open-redirect query parameters
         if PHISHING_QUERY_PATTERN.search(query):
             risk_score += 40
             reasons.append("Sensitive authentication parameters exposed in URL query")
+        if REDIRECT_QUERY_PATTERN.search(query):
+            risk_score += 40
+            reasons.append("Suspicious external redirect parameter detected in URL query")
 
         # Check 2.4: Suspicious executable download in URL path
         ext = path.rsplit(".", 1)[-1].lower() if "." in path else ""
@@ -135,6 +139,7 @@ class WebProtection:
                 "url": url,
                 "host": host,
                 "is_threat": True,
+                "verdict": "SUSPICIOUS",
                 "threat_name": "Web.Heuristic.MaliciousLink",
                 "category": "SuspiciousURL",
                 "severity": SEVERITY_HIGH,
@@ -146,6 +151,7 @@ class WebProtection:
                 "url": url,
                 "host": host,
                 "is_threat": False,
+                "verdict": "SUSPICIOUS",
                 "threat_name": "Web.Warning.PotentialRisk",
                 "category": "PotentialRisk",
                 "severity": SEVERITY_MEDIUM,
@@ -157,8 +163,9 @@ class WebProtection:
             "url": url,
             "host": host,
             "is_threat": False,
+            "verdict": "UNKNOWN" if not host else "SAFE",
             "severity": SEVERITY_CLEAN,
-            "reason": "URL verified clean by local reputation shield",
+            "reason": "No known offline phishing indicators found (offline check only; unlisted URLs are not guaranteed safe)",
             "risk_score": 0,
         }
 

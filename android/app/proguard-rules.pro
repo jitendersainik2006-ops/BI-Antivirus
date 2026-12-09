@@ -10,3 +10,10 @@
 
 # Keep AndroidX Security Crypto primitives
 -keepclassmembers class androidx.security.crypto.** { *; }
+
+# Keep BouncyCastle X.509 / PKCS#7 & Dexlib2 DEX bytecode analysis classes
+-keep class org.bouncycastle.** { *; }
+-dontwarn org.bouncycastle.**
+-keep class org.jf.dexlib2.** { *; }
+-dontwarn org.jf.dexlib2.**
+-dontwarn com.google.common.**

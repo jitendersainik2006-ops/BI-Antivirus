@@ -54,6 +54,9 @@ class FileScanner:
         self.end_time = 0.0
         self.total_bytes_scanned = 0
         self.skipped_files_count = 0
+        self.archives_inspected = 0
+        self.cached_hits = 0
+        self._file_scan_cache: Dict[str, Any] = {}  # path -> (size, mtime_ns, db_version)
 
         # Progress Callback: fn(progress_dict)
         self.progress_callback: Optional[Callable[[Dict[str, Any]], None]] = None
@@ -82,6 +85,8 @@ class FileScanner:
                     "files_scanned": self.files_scanned,
                     "threats_count": len(self.threats_found),
                     "skipped_files": self.skipped_files_count,
+                    "archives_inspected": self.archives_inspected,
+                    "cached_hits": self.cached_hits,
                     "current_file": self.current_file,
                     "elapsed_seconds": round(elapsed, 1),
                     "scan_rate_fps": rate,
@@ -310,14 +315,18 @@ class FileScanner:
         self.suspicious_files_count = 0
         self.confirmed_detections_count = 0
         self.total_bytes_scanned = 0
+        self.archives_inspected = 0
+        self.cached_hits = 0
         self.start_time = time.time()
         self.progress_callback = progress_cb
 
-        # Load exclusions
+        # Load exclusions and archive / cache options
         settings = load_settings()
         excl_paths = [str(p).lower() for p in settings.get("exclusions_paths", [])]
         excl_exts = [e.lower() for e in settings.get("exclusions_extensions", [])]
         max_file_size = settings.get("max_file_size_scan_mb", 150) * 1024 * 1024
+        scan_archives = bool(settings.get("scan_archive_contents", True))
+        db_version = str(self.detector.sig_db.get_stats().get("version", "1"))
 
         all_file_paths: List[Path] = []
 
@@ -360,10 +369,35 @@ class FileScanner:
                     self.skipped_files_count += 1
                     continue
 
+                # Duplicate scan avoidance for unchanged clean files under same signature DB version
+                cache_key = str(file_path)
+                cache_sig = (st.st_size, getattr(st, "st_mtime_ns", int(st.st_mtime)), db_version)
+                if self._file_scan_cache.get(cache_key) == cache_sig:
+                    self.cached_hits += 1
+                    self.files_scanned += 1
+                    self.total_bytes_scanned += st.st_size
+                    continue
+
                 # Run Threat Detection
                 result = self.detector.analyze_file(file_path)
+                if (
+                    not result.get("is_threat")
+                    and scan_archives
+                    and file_path.suffix.lower() == ".zip"
+                    and st.st_size <= 25 * 1024 * 1024
+                ):
+                    self.archives_inspected += 1
+                    arch_res = self.detector.analyze_archive_file(file_path)
+                    if arch_res and arch_res.get("is_threat"):
+                        result = arch_res
+
                 self.files_scanned += 1
                 self.total_bytes_scanned += st.st_size
+
+                if not result.get("is_threat") and not result.get("error"):
+                    self._file_scan_cache[cache_key] = cache_sig
+                else:
+                    self._file_scan_cache.pop(cache_key, None)
 
                 if result.get("is_threat"):
                     self.threats_found.append(result)
@@ -433,4 +467,6 @@ class FileScanner:
             "unsupported_files": self.unsupported_files_count,
             "suspicious_files": self.suspicious_files_count,
             "confirmed_detections": self.confirmed_detections_count,
+            "archives_inspected": self.archives_inspected,
+            "cached_hits": self.cached_hits,
         }

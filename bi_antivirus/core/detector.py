@@ -11,9 +11,11 @@ Never executes untrusted files during analysis.
 """
 
 import hashlib
+import io
 import math
 import os
 import re
+import zipfile
 from pathlib import Path
 from typing import Dict, Any, Optional, List, Tuple
 from bi_antivirus.config import (
@@ -65,13 +67,30 @@ SUSPICIOUS_API_IMPORTS = [
 # Suspicious script patterns for heuristic analysis
 HEURISTIC_SCRIPT_PATTERNS = [
     (re.compile(r"(?i)powershell(\.exe)?\s+-[eE](nc(odedcommand)?)?\s+[A-Za-z0-9+/=]{20,}"), "Heuristic.Script.EncodedPowerShell", 35),
+    (re.compile(r"(?i)powershell(\.exe)?\s+.*-w(indowstyle)?\s+hidden"), "Heuristic.Script.HiddenPowerShell", 25),
     (re.compile(r"(?i)FromBase64String\s*\("), "Heuristic.Script.Base64Decoder", 20),
+    (re.compile(r"(?i)(Invoke-Expression|IEX)\s*\(.*(DownloadString|WebClient|FromBase64)"), "Heuristic.Dropper.PowerShellCradle", 45),
+    (re.compile(r"(?i)System\.Reflection\.Assembly\]?::Load\s*\("), "Heuristic.Dropper.ReflectiveLoad", 40),
+    (re.compile(r"(?i)(Add-MpPreference|Set-MpPreference)\s+.*(-ExclusionPath|-DisableRealtimeMonitoring)"), "Heuristic.Tamper.DefenderExclusion", 45),
     (re.compile(r"(?i)WScript\.Shell.*\.Run"), "Heuristic.Script.WScriptExecution", 25),
+    (re.compile(r"(?i)CreateObject\s*\(\s*[\"']ADODB\.Stream[\"']\s*\)"), "Heuristic.Dropper.ADODBStream", 40),
+    (re.compile(r"(?i)eval\s*\(\s*(unescape|atob|String\.fromCharCode)\s*\("), "Heuristic.Script.ObfuscatedEval", 35),
     (re.compile(r"(?i)certutil(\.exe)?\s+(-urlcache|-split|-f)\s+http"), "Heuristic.Dropper.CertutilDownload", 40),
     (re.compile(r"(?i)mshta(\.exe)?\s+http"), "Heuristic.Dropper.MshtaDownload", 40),
     (re.compile(r"(?i)rundll32(\.exe)?\s+javascript:"), "Heuristic.Dropper.Rundll32Script", 40),
     (re.compile(r"(?i)vssadmin\s+delete\s+shadows"), "Heuristic.Ransomware.ShadowDelete", 50),
     (re.compile(r"(?i)AutoOpen\(\)|Workbook_Open\(\)"), "Heuristic.Macro.AutoExec", 30),
+    (re.compile(r"(?i)exec\s*\(\s*(base64\.b64decode|zlib\.decompress|marshal\.loads)\s*\("), "Heuristic.Python.ObfuscatedExec", 45),
+    (re.compile(r"(?i)schtasks(\.exe)?\s+/create\s+"), "Heuristic.Persistence.ScheduledTask", 30),
+    (re.compile(r"(?i)reg(\.exe)?\s+add\s+.*CurrentVersion\\Run"), "Heuristic.Persistence.RegistryRun", 35),
+    (re.compile(r"(?i)net(\.exe)?\s+user\s+\S+\s+\S+\s+/add"), "Heuristic.PrivEsc.AccountCreation", 40),
+    (re.compile(r"(?i)Set-ExecutionPolicy\s+(Bypass|Unrestricted)"), "Heuristic.Script.ExecutionPolicyBypass", 25),
+    (re.compile(r"(?i)regsvr32(\.exe)?\s+.*(/i:http|/s\s+/n\s+/u)"), "Heuristic.LOLBin.Regsvr32Scriptlet", 40),
+    (re.compile(r"(?i)wmic(\.exe)?\s+process\s+call\s+create"), "Heuristic.LOLBin.WmicProcessCreate", 35),
+    (re.compile(r"(?i)comsvcs(\.dll)?[,\s]+MiniDump"), "Heuristic.CredAccess.ComsvcsMiniDump", 50),
+    (re.compile(r"(?i)bcdedit(\.exe)?\s+/set\s+.*recoveryenabled\s+no"), "Heuristic.Ransomware.BcdeditRecoveryDisable", 50),
+    (re.compile(r"(?i)wbadmin(\.exe)?\s+delete\s+(catalog|systemstatebackup)"), "Heuristic.Ransomware.WbadminBackupDelete", 50),
+    (re.compile(r"(?i)bash\s+-i\s+>&\s+/dev/tcp/"), "Heuristic.Shell.BashReverseShell", 50),
 ]
 
 
@@ -258,9 +277,18 @@ class ThreatDetector:
         # Step 3: Pattern & Regex Signature Matching
         pattern_matches = self.sig_db.match_patterns(sample_bytes)
         if pattern_matches:
-            # Prevent false positives: Command-line execution patterns should not flag non-executable markdown/documentation
-            doc_exts = {".md", ".markdown", ".rst"}
-            cli_rules = {"RULE_RANSOM_SHADOW_DELETE", "RULE_POWERSHELL_SUSPICIOUS_EXEC", "RULE_DOWNLOAD_CRADLE_BITSADMIN"}
+            # Prevent false positives: Command-line execution patterns should not flag non-executable documentation/data files
+            doc_exts = {".md", ".markdown", ".rst", ".json", ".csv"}
+            cli_rules = {
+                "RULE_RANSOM_SHADOW_DELETE",
+                "RULE_POWERSHELL_SUSPICIOUS_EXEC",
+                "RULE_DOWNLOAD_CRADLE_BITSADMIN",
+                "RULE_REFLECTIVE_ASSEMBLY_LOAD",
+                "RULE_AMSI_BYPASS_INDICATOR",
+                "RULE_DEFENDER_EXCLUSION_TAMPER",
+                "RULE_JS_OBFUSCATED_EVAL",
+                "RULE_VBS_ADODB_DROPPER",
+            }
             
             valid_matches = []
             for m in pattern_matches:
@@ -344,15 +372,16 @@ class ThreatDetector:
                 risk_score += 25
                 heuristic_flags.append("Heuristic.Injection.ProcessHollowingProfile")
 
-        # Heuristic 4.6: Embedded Script & Dropper Inspection
-        try:
-            sample_text = sample_bytes.decode("utf-8", errors="ignore")
-            for pattern_re, rule_id, weight in HEURISTIC_SCRIPT_PATTERNS:
-                if pattern_re.search(sample_text):
-                    risk_score += weight
-                    heuristic_flags.append(rule_id)
-        except Exception:
-            pass
+        # Heuristic 4.6: Embedded Script & Dropper Inspection (skip plain documentation formats)
+        if ext not in {".md", ".markdown", ".rst"}:
+            try:
+                sample_text = sample_bytes.decode("utf-8", errors="ignore")
+                for pattern_re, rule_id, weight in HEURISTIC_SCRIPT_PATTERNS:
+                    if pattern_re.search(sample_text):
+                        risk_score += weight
+                        heuristic_flags.append(rule_id)
+            except Exception:
+                pass
 
         # Heuristic 4.7: Critical Windows Binary Masquerading Check
         # Detect if a file named like svchost.exe or lsass.exe is located outside Windows System directories
@@ -363,7 +392,7 @@ class ThreatDetector:
                 risk_score += 75
                 heuristic_flags.append(f"MasqueradingSystemBinary:{clean_name}")
 
-        # Heuristic 4.6: Embedded Script / Obfuscation / Suspicious IP URL Check (executables & scripts only)
+        # Heuristic 4.8: Embedded Script / Obfuscation / Suspicious IP URL Check (executables & scripts only)
         script_exts = {".ps1", ".vbs", ".js", ".bat", ".cmd", ".hta", ".py"}
         if pe_info["is_pe"] or ext in EXECUTABLE_EXTENSIONS or ext in script_exts:
             if re.search(rb"(?i)(powershell\s+.*-enc|invoke-expression|iex\s*\(|certutil\s+-urlcache)", sample_bytes):
@@ -372,6 +401,31 @@ class ThreatDetector:
             if re.search(rb"https?://\d{1,3}(?:\.\d{1,3}){3}[:/]", sample_bytes):
                 risk_score += 25
                 heuristic_flags.append("SuspiciousDirectIPUrl")
+        if ext in script_exts:
+            if re.search(rb"[A-Za-z0-9+/=]{120,}", sample_bytes):
+                risk_score += 30
+                heuristic_flags.append("Heuristic.Script.LargeBase64Blob")
+            if ext in {".bat", ".cmd"} and sample_bytes.count(b"^") >= 25:
+                risk_score += 30
+                heuristic_flags.append("Heuristic.Script.CaretObfuscation")
+
+        # Heuristic 4.9: Document & Macro Inspection (.pdf scripts/launch, OOXML vbaProject.bin)
+        if ext == ".pdf" and sample_bytes.startswith(b"%PDF"):
+            has_launch = b"/Launch" in sample_bytes
+            has_js = b"/JavaScript" in sample_bytes or b"/JS" in sample_bytes
+            has_open_action = b"/OpenAction" in sample_bytes
+            if has_launch or (has_js and has_open_action):
+                risk_score += 55
+                heuristic_flags.append("Heuristic.Document.SuspiciousPDFAction")
+        elif ext in {".docx", ".xlsx", ".pptx", ".docm", ".xlsm", ".pptm"}:
+            try:
+                with zipfile.ZipFile(path, "r") as zdoc:
+                    names = {n.lower() for n in zdoc.namelist()[:120]}
+                    if any(n.endswith("vbaproject.bin") for n in names):
+                        risk_score += 45 if ext in {".docx", ".xlsx", ".pptx"} else 25
+                        heuristic_flags.append("Heuristic.Document.EmbeddedVBAMacro")
+            except Exception:
+                pass
 
         # Authenticode Signature Verification & Trust Damping
         authenticode_res = {"is_signed": False, "is_trusted": False, "status": "NOT_CHECKED"}
@@ -456,3 +510,149 @@ class ThreatDetector:
             "heuristic_flags": heuristic_flags,
             "authenticode": authenticode_res,
         }
+
+    def analyze_archive_file(
+        self,
+        archive_path: Path,
+        max_entries: int = 50,
+        max_uncompressed_bytes: int = 25 * 1024 * 1024,
+    ) -> Optional[Dict[str, Any]]:
+        """
+        Safely inspect ZIP archive entries in-memory without extracting to disk.
+        Detects Zip Slip traversal, decompression bombs, and nested signature/heuristic threats.
+        Returns a threat result dict if a threat is found, or None if clean/unreadable.
+        """
+        path = Path(archive_path)
+        if not path.is_file() or path.suffix.lower() != ".zip":
+            return None
+        try:
+            sha256_hash, md5_hash, file_size = self.calculate_file_hash(path)
+            total_uncompressed = 0
+            with zipfile.ZipFile(path, "r") as zf:
+                for idx, info in enumerate(zf.infolist()):
+                    if idx >= max_entries:
+                        break
+                    name = info.filename
+                    # 1. Zip Slip traversal check
+                    norm = name.replace("\\", "/")
+                    if norm.startswith("/") or ".." in norm.split("/"):
+                        return {
+                            "file_path": str(path),
+                            "file_name": path.name,
+                            "file_hash": sha256_hash,
+                            "md5_hash": md5_hash,
+                            "file_size": file_size,
+                            "is_threat": True,
+                            "threat_name": "Exploit.Archive.ZipSlip",
+                            "threat_family": FAMILY_DROPPER,
+                            "severity": SEVERITY_CRITICAL,
+                            "detection_type": "ARCHIVE_INSPECTION",
+                            "description": f"Zip Slip path traversal entry detected in archive: {name}",
+                            "risk_score": 95,
+                            "confidence": 95,
+                            "classification": "MALICIOUS",
+                            "evidence": [f"Archive entry attempts directory traversal: {name}"],
+                            "recommended_action": "Quarantine this archive and do not extract it.",
+                            "heuristic_flags": ["Archive.ZipSlip"],
+                        }
+                    if info.is_dir():
+                        continue
+                    # 2. Decompression bomb check
+                    if info.file_size > max_uncompressed_bytes or (
+                        info.compress_size > 0 and (info.file_size / info.compress_size) > 100 and info.file_size > 1024 * 1024
+                    ):
+                        return {
+                            "file_path": str(path),
+                            "file_name": path.name,
+                            "file_hash": sha256_hash,
+                            "md5_hash": md5_hash,
+                            "file_size": file_size,
+                            "is_threat": True,
+                            "threat_name": "Heuristic.Archive.ZipBomb",
+                            "threat_family": FAMILY_DROPPER,
+                            "severity": SEVERITY_HIGH,
+                            "detection_type": "ARCHIVE_INSPECTION",
+                            "description": f"Abnormal compression ratio detected in archive entry: {name}",
+                            "risk_score": 85,
+                            "confidence": 85,
+                            "classification": "SUSPICIOUS",
+                            "evidence": [f"Entry {name} expands to {info.file_size} bytes from {info.compress_size} bytes."],
+                            "recommended_action": "Do not extract this archive; quarantine or delete it.",
+                            "heuristic_flags": ["Archive.ZipBomb"],
+                        }
+                    total_uncompressed += info.file_size
+                    if total_uncompressed > max_uncompressed_bytes:
+                        break
+                    # 3. Double extension check inside archive
+                    entry_base = Path(name).name
+                    if DOUBLE_EXT_PATTERN.search(entry_base):
+                        return {
+                            "file_path": str(path),
+                            "file_name": path.name,
+                            "file_hash": sha256_hash,
+                            "md5_hash": md5_hash,
+                            "file_size": file_size,
+                            "is_threat": True,
+                            "threat_name": f"Archive.SuspiciousDoubleExt.{entry_base}",
+                            "threat_family": FAMILY_DROPPER,
+                            "severity": SEVERITY_HIGH,
+                            "detection_type": "ARCHIVE_INSPECTION",
+                            "description": f"Archive contains disguised executable: {entry_base}",
+                            "risk_score": 80,
+                            "confidence": 85,
+                            "classification": "MALICIOUS",
+                            "evidence": [f"Nested entry uses suspicious double extension: {name}"],
+                            "recommended_action": "Quarantine this archive and avoid opening the disguised file.",
+                            "heuristic_flags": [f"Archive.DoubleExt:{entry_base}"],
+                        }
+                    # 4. In-memory entry content check (capped at 1MB)
+                    if info.file_size <= 1024 * 1024:
+                        with zf.open(info, "r") as member:
+                            member_bytes = member.read(1024 * 1024)
+                        member_sha = hashlib.sha256(member_bytes).hexdigest().lower()
+                        known = self.sig_db.lookup_hash(member_sha)
+                        if known:
+                            return {
+                                "file_path": str(path),
+                                "file_name": path.name,
+                                "file_hash": sha256_hash,
+                                "md5_hash": md5_hash,
+                                "file_size": file_size,
+                                "is_threat": True,
+                                "threat_name": f"Archive.{known['threat_name']}",
+                                "threat_family": known["threat_family"],
+                                "severity": known["severity"],
+                                "detection_type": "ARCHIVE_HASH",
+                                "description": f"Archive entry '{name}' matched malware signature: {known['threat_name']}",
+                                "risk_score": 100,
+                                "confidence": 99,
+                                "classification": "MALICIOUS",
+                                "evidence": [f"Nested archive entry '{name}' SHA-256 matched {known['threat_name']}."],
+                                "recommended_action": "Quarantine this archive immediately.",
+                                "heuristic_flags": ["Archive.SignatureHash"],
+                            }
+                        pats = self.sig_db.match_patterns(member_bytes)
+                        if pats:
+                            top = pats[0]
+                            return {
+                                "file_path": str(path),
+                                "file_name": path.name,
+                                "file_hash": sha256_hash,
+                                "md5_hash": md5_hash,
+                                "file_size": file_size,
+                                "is_threat": True,
+                                "threat_name": f"Archive.{top['threat_name']}",
+                                "threat_family": top["threat_family"],
+                                "severity": top["severity"],
+                                "detection_type": "ARCHIVE_PATTERN",
+                                "description": f"Archive entry '{name}' matched pattern rule: {top['rule_name']}",
+                                "risk_score": 90,
+                                "confidence": 92,
+                                "classification": "MALICIOUS",
+                                "evidence": [f"Nested archive entry '{name}' matched {top['rule_name']}."],
+                                "recommended_action": "Quarantine this archive immediately.",
+                                "heuristic_flags": [top["rule_name"]],
+                            }
+        except (zipfile.BadZipFile, RuntimeError, PermissionError, OSError):
+            return None
+        return None

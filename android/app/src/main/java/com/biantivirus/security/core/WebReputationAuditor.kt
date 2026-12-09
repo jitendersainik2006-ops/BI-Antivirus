@@ -1,5 +1,7 @@
 package com.biantivirus.security.core
 
+import android.content.Context
+import org.json.JSONObject
 import java.net.URI
 import java.util.Locale
 
@@ -7,7 +9,8 @@ enum class WebVerdict {
     SAFE,
     SUSPICIOUS,
     PHISHING,
-    MALICIOUS
+    MALICIOUS,
+    UNKNOWN
 }
 
 data class WebReputationResult(
@@ -20,18 +23,47 @@ data class WebReputationResult(
 
 /**
  * On-Device Privacy-Preserving Web & URL Security Auditor.
- * Evaluates suspicious domains, homograph patterns, and phishing heuristics without outbound telemetry.
+ * Loads offline threat intelligence from phishing_scam_intel.json when Context is available,
+ * and evaluates suspicious domains, homograph patterns, and phishing heuristics without outbound telemetry.
  */
-class WebReputationAuditor {
+class WebReputationAuditor(private val context: Context? = null) {
 
-    private val suspiciousTlds = setOf(
-        "top", "xyz", "buzz", "click", "rest", "cam", "fit", "work", "tk", "ml", "ga", "cf", "gq"
+    private val suspiciousTlds = mutableSetOf(
+        "top", "xyz", "buzz", "click", "rest", "cam", "fit", "work", "tk", "ml", "ga", "cf", "gq",
+        "icu", "cyou", "cfd", "sbs"
     )
 
-    private val phishingKeywords = setOf(
+    private val phishingKeywords = mutableSetOf(
         "login-verify", "account-update", "secure-banking", "recover-wallet",
-        "confirm-identity", "password-reset-alert", "auth-token-claim", "signin-service"
+        "confirm-identity", "password-reset-alert", "auth-token-claim", "signin-service",
+        "kyc-verification-update", "upi-refund-claim", "apk-update-required"
     )
+
+    private val knownScamDomains = mutableSetOf<String>()
+
+    init {
+        loadOfflineIntel()
+    }
+
+    private fun loadOfflineIntel() {
+        val ctx = context ?: return
+        try {
+            ctx.assets.open("phishing_scam_intel.json").use { stream ->
+                val obj = JSONObject(stream.bufferedReader().readText())
+                obj.optJSONArray("suspicious_tlds")?.let { arr ->
+                    for (i in 0 until arr.length()) suspiciousTlds.add(arr.getString(i).lowercase(Locale.ROOT))
+                }
+                obj.optJSONArray("phishing_keywords")?.let { arr ->
+                    for (i in 0 until arr.length()) phishingKeywords.add(arr.getString(i).lowercase(Locale.ROOT))
+                }
+                obj.optJSONArray("known_scam_domains")?.let { arr ->
+                    for (i in 0 until arr.length()) knownScamDomains.add(arr.getString(i).lowercase(Locale.ROOT))
+                }
+            }
+        } catch (_: Exception) {
+            // Keep built-in defaults if asset unavailable in pure JVM unit tests
+        }
+    }
 
     fun auditUrl(urlString: String): WebReputationResult {
         val cleanUrl = urlString.trim()
@@ -47,6 +79,11 @@ class WebReputationAuditor {
             uri.host?.lowercase(Locale.ROOT) ?: cleanUrl
         } catch (e: Exception) {
             cleanUrl.lowercase(Locale.ROOT)
+        }
+
+        if (knownScamDomains.contains(domain)) {
+            score += 80
+            reasons.add("Domain matches offline phishing/scam blocklist ($domain)")
         }
 
         // 1. IP Address Host Check (Common in malicious C2 / phishing)
@@ -84,6 +121,25 @@ class WebReputationAuditor {
         if (domain.startsWith("xn--") || domain.contains(".xn--")) {
             score += 35
             reasons.add("Punycode encoded domain (potential homograph impersonation attack)")
+        }
+
+        // 6. Open-Redirect / Embedded URL Parameter Check
+        val redirectRegex = Regex("""(?i)(redirect|url|next|target|redir|return_to)=https?(://|%3a)""")
+        if (redirectRegex.containsMatchIn(cleanUrl)) {
+            score += 40
+            reasons.add("Suspicious external redirect parameter detected in URL query")
+        }
+
+        if (cleanUrl.isBlank() || !domain.contains(".")) {
+            if (score == 0) {
+                return WebReputationResult(
+                    url = cleanUrl,
+                    domain = domain,
+                    verdict = WebVerdict.UNKNOWN,
+                    riskScore = 0,
+                    reasons = listOf("URL format could not be verified offline; treat unlisted or malformed links with caution.")
+                )
+            }
         }
 
         val verdict = when {

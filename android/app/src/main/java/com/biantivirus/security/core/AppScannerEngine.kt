@@ -80,10 +80,22 @@ class AppScannerEngine(
     )
 
     private val cancelRequested = AtomicBoolean(false)
+    private val pauseRequested = AtomicBoolean(false)
 
     fun cancelScan() {
         cancelRequested.set(true)
+        pauseRequested.set(false)
     }
+
+    fun pauseScan() {
+        pauseRequested.set(true)
+    }
+
+    fun resumeScan() {
+        pauseRequested.set(false)
+    }
+
+    fun isPaused(): Boolean = pauseRequested.get()
 
     fun isScanCancelled(): Boolean = cancelRequested.get()
 
@@ -124,6 +136,17 @@ class AppScannerEngine(
         val results = mutableListOf<InstalledAppThreat>()
 
         for (pkg in targetPackages) {
+            if (Thread.currentThread().isInterrupted || cancelRequested.get()) {
+                break
+            }
+            while (pauseRequested.get() && !cancelRequested.get() && !Thread.currentThread().isInterrupted) {
+                try {
+                    Thread.sleep(150)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    break
+                }
+            }
             if (Thread.currentThread().isInterrupted || cancelRequested.get()) {
                 break
             }
@@ -328,8 +351,23 @@ class AppScannerEngine(
             evidence.add("SYSTEM_SIGNED_PACKAGE")
         }
 
-        // 5. Static APK Archive Inspection (embedded payloads in assets/)
+        // 5. Static APK Archive Inspection (embedded payloads in assets/, X.509 cert & DEX bytecode)
         if (apkFile.exists() && apkFile.canRead()) {
+            val certAudit = CertificateInspector.inspectApkSigningBlock(apkFile)
+            if (certAudit.parsed && certAudit.findings.isNotEmpty() && !isSystem) {
+                matchedRules.addAll(certAudit.findings)
+                evidence.add("X509_SUBJECT:${certAudit.subjectDn}")
+                if (certAudit.isDebugCert && verdict == ScanVerdict.CLEAN) {
+                    verdict = ScanVerdict.SUSPICIOUS
+                    classification = AppClassification.SUSPICIOUS
+                    threatName = "Security.DebugSignedApplication"
+                    threatFamily = "CertificateAnomaly"
+                    severity = ThreatSeverity.MEDIUM
+                    confidence = 65
+                    reason = "Application is signed with an Android Debug certificate (${certAudit.subjectDn}), unsuitable for production release."
+                }
+            }
+
             val embeddedPayloads = inspectApkEmbeddedPayloads(apkFile)
             if (embeddedPayloads.isNotEmpty()) {
                 matchedRules.add("STATIC:EMBEDDED_APK_OR_DEX_IN_ASSETS (${embeddedPayloads.joinToString()})")
@@ -342,6 +380,23 @@ class AppScannerEngine(
                     severity = ThreatSeverity.HIGH
                     confidence = 75
                     reason = "APK contains hidden executable/DEX/APK payloads inside assets/: ${embeddedPayloads.joinToString()}"
+                }
+            }
+
+            if (!isSystem) {
+                val dexAudit = DexBytecodeAnalyzer.analyzeApkFile(apkFile)
+                if (dexAudit.dexFound && dexAudit.riskScore >= 50) {
+                    matchedRules.addAll(dexAudit.indicators)
+                    evidence.addAll(dexAudit.evidence)
+                    if (verdict == ScanVerdict.CLEAN) {
+                        verdict = ScanVerdict.SUSPICIOUS
+                        classification = AppClassification.SUSPICIOUS
+                        threatName = "Heuristic.AndroidOS.DexRiskProfile"
+                        threatFamily = "SuspiciousBytecode"
+                        severity = ThreatSeverity.HIGH
+                        confidence = dexAudit.riskScore.coerceIn(50, 90)
+                        reason = "Dalvik bytecode analysis detected risky behaviors: ${dexAudit.evidence.take(2).joinToString("; ")}"
+                    }
                 }
             }
         }

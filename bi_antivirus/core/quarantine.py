@@ -444,7 +444,19 @@ class QuarantineManager:
 
             conn.commit()
 
-    def quarantine_file(self, file_path: Path, threat_info: Dict[str, Any]) -> Dict[str, Any]:
+    @staticmethod
+    def is_protected_system_path(file_path: Path) -> bool:
+        """Prevent accidental quarantine/deletion of critical Windows OS directories."""
+        resolved = str(Path(file_path).resolve()).lower()
+        protected_prefixes = (
+            "c:\\windows\\system32\\",
+            "c:\\windows\\syswow64\\",
+            "c:\\windows\\boot\\",
+            "c:\\windows\\winsxs\\",
+        )
+        return any(resolved.startswith(p) for p in protected_prefixes)
+
+    def quarantine_file(self, file_path: Path, threat_info: Dict[str, Any], allow_system_override: bool = False) -> Dict[str, Any]:
         """
         Safely isolates a suspicious or malicious file into the encrypted quarantine vault.
         Transforms bytes with authenticated AES-256 encryption, deletes original only after
@@ -453,6 +465,11 @@ class QuarantineManager:
         source_path = Path(file_path).resolve()
         if not source_path.exists():
             return {"success": False, "error": f"Target file does not exist: {source_path}"}
+        if not allow_system_override and self.is_protected_system_path(source_path):
+            return {
+                "success": False,
+                "error": f"Safety block: Cannot quarantine critical Windows system file ({source_path}).",
+            }
 
         quarantine_id = f"Q-{datetime.now().strftime('%Y%m%d%H%M%S')}-{uuid.uuid4().hex[:6]}"
         vault_filename = f"{quarantine_id}.biq"
@@ -466,6 +483,25 @@ class QuarantineManager:
 
             file_size = len(original_bytes)
             file_hash = threat_info.get("file_hash") or hashlib.sha256(original_bytes).hexdigest()
+
+            # Prevent duplicate active quarantine entries for identical path & SHA-256
+            with self._get_connection() as conn:
+                dup_row = conn.execute(
+                    "SELECT quarantine_id, vault_path FROM quarantine_records WHERE original_path = ? AND file_hash = ? AND status = 'QUARANTINED' LIMIT 1",
+                    (str(source_path), file_hash),
+                ).fetchone()
+                if dup_row and Path(dup_row["vault_path"]).exists():
+                    try:
+                        source_path.unlink()
+                    except Exception:
+                        pass
+                    return {
+                        "success": True,
+                        "quarantine_id": dup_row["quarantine_id"],
+                        "vault_path": dup_row["vault_path"],
+                        "duplicate_prevented": True,
+                        "message": "File is already isolated in Quarantine Vault.",
+                    }
 
             # Encrypt with authenticated AES-256-CBC + HMAC-SHA256
             isolated_bytes = _encrypt_vault_payload(original_bytes, self.key_manager)
@@ -760,4 +796,26 @@ class QuarantineManager:
             "issues": issues,
             "all_healthy": (missing_count == 0 and corrupt_count == 0),
         }
+
+    def undo_last_quarantine(self) -> Dict[str, Any]:
+        """Restore the most recently quarantined file back to its original path."""
+        records = self.list_quarantine(status="QUARANTINED")
+        if not records:
+            return {"success": False, "error": "No active quarantined files available to undo."}
+        latest = records[0]
+        res = self.restore_file(latest["quarantine_id"])
+        if isinstance(res, tuple):
+            ok, msg = res[0], res[1] if len(res) > 1 else ""
+            return {"success": bool(ok), "message": msg, "quarantine_id": latest["quarantine_id"]}
+        return res
+
+    def get_quarantine_history(self, limit: int = 100) -> List[Dict[str, Any]]:
+        """Return full quarantine audit history across QUARANTINED, RESTORED, and DELETED records."""
+        with self._get_connection() as conn:
+            cursor = conn.cursor()
+            cursor.execute(
+                "SELECT * FROM quarantine_records ORDER BY quarantined_at DESC LIMIT ?",
+                (limit,),
+            )
+            return [dict(row) for row in cursor.fetchall()]
 

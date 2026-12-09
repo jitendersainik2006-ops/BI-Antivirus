@@ -39,14 +39,17 @@ object FileTypeChecker {
             else -> "application/octet-stream"
         }
 
-        // Check for extension spoofing
+        // Check for extension spoofing (note: OOXML .docx/.xlsx/.pptx are legitimately ZIP containers)
+        val ooxmlExtensions = setOf("docx", "xlsx", "pptx", "docm", "xlsm", "pptm")
         val isSpoofed = when {
-            // Executable / package disguised as benign document or image
-            (detectedType == "application/zip" || detectedType == "application/vnd.android.dex" || detectedType == "application/x-elf") &&
-                    (extension in listOf("jpg", "jpeg", "png", "gif", "pdf", "txt", "doc", "docx")) -> true
+            detectedType == "application/zip" &&
+                (extension in listOf("jpg", "jpeg", "png", "gif", "pdf", "txt", "doc")) &&
+                extension !in ooxmlExtensions -> true
+            (detectedType == "application/vnd.android.dex" || detectedType == "application/x-elf") &&
+                (extension in listOf("jpg", "jpeg", "png", "gif", "pdf", "txt", "doc", "docx", "xlsx", "pptx")) -> true
             // Benign image disguised as apk/dex
             (detectedType == "image/png" || detectedType == "image/jpeg") &&
-                    (extension in listOf("apk", "dex", "so", "elf")) -> true
+                (extension in listOf("apk", "dex", "so", "elf")) -> true
             else -> false
         }
 

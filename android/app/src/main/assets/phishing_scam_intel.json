@@ -1,0 +1,26 @@
+{
+  "catalog_version": "2026.12.1",
+  "platform": "mobile",
+  "source_attribution": "BI Antivirus Curated Offline Threat Intelligence (Local Heuristic & Test Indicators)",
+  "generated_at": "2026-12-09T00:00:00Z",
+  "suspicious_tlds": [
+    "top", "xyz", "buzz", "click", "rest", "cam", "fit", "work",
+    "tk", "ml", "ga", "cf", "gq", "icu", "cyou", "cfd", "sbs", "zip", "mov"
+  ],
+  "phishing_keywords": [
+    "login-verify", "account-update", "secure-banking", "recover-wallet",
+    "confirm-identity", "password-reset-alert", "auth-token-claim", "signin-service",
+    "kyc-verification-update", "pan-card-update", "upi-refund-claim", "parcel-redelivery-fee",
+    "apk-update-required", "whatsapp-gold-download", "airdrop-wallet-connect"
+  ],
+  "brand_impersonation_tokens": [
+    "paypal", "sbi-online", "hdfc-netbank", "icici-verify", "paytm-kyc",
+    "phonepe-reward", "gpay-support", "amazon-prize", "microsoft-security-alert"
+  ],
+  "known_scam_domains": [
+    "phishing-bank-update.test",
+    "malware-traffic-analysis.test",
+    "fake-apk-dropper.test",
+    "upi-kyc-verify-alert.test"
+  ]
+}

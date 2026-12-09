@@ -5,12 +5,16 @@ import com.biantivirus.security.model.ThreatSeverity
 import com.biantivirus.security.model.ThreatSignature
 import org.json.JSONObject
 import java.io.InputStream
+import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 
 class SignatureDatabase(private val context: Context? = null) {
 
     private val sha256Index = ConcurrentHashMap<String, ThreatSignature>()
     private val md5Index = ConcurrentHashMap<String, ThreatSignature>()
+    private var catalogVersion: String = "2026.12.0"
+    private var sourceAttribution: String = "BI Antivirus Built-in Signature Catalog"
+    private var generatedAt: String = "2026-12-09T00:00:00Z"
 
     init {
         // Built-in foundational test signatures
@@ -140,5 +144,49 @@ class SignatureDatabase(private val context: Context? = null) {
 
     fun getSignatureCount(): Int {
         return sha256Index.size
+    }
+
+    fun getCatalogMetadata(): Map<String, String> = mapOf(
+        "catalog_version" to catalogVersion,
+        "source_attribution" to sourceAttribution,
+        "generated_at" to generatedAt,
+        "signature_count" to sha256Index.size.toString()
+    )
+
+    fun verifyAndApplyIncrementalUpdate(jsonText: String, expectedSha256: String? = null): Boolean {
+        return try {
+            val actualSha = MessageDigest.getInstance("SHA-256")
+                .digest(jsonText.toByteArray(Charsets.UTF_8))
+                .joinToString("") { "%02x".format(it) }
+            if (expectedSha256 != null && !actualSha.equals(expectedSha256.trim(), ignoreCase = true)) {
+                return false
+            }
+            val root = JSONObject(jsonText)
+            catalogVersion = root.optString("catalog_version", catalogVersion)
+            sourceAttribution = root.optString("source_attribution", sourceAttribution)
+            generatedAt = root.optString("generated_at", generatedAt)
+            val arr = root.optJSONArray("signatures") ?: return true
+            for (i in 0 until arr.length()) {
+                val obj = arr.getJSONObject(i)
+                addSignature(
+                    ThreatSignature(
+                        id = obj.getString("id"),
+                        name = obj.getString("name"),
+                        family = obj.optString("family", "Unknown"),
+                        severity = try {
+                            ThreatSeverity.valueOf(obj.optString("severity", "MEDIUM"))
+                        } catch (_: Exception) {
+                            ThreatSeverity.MEDIUM
+                        },
+                        sha256 = obj.optString("sha256", ""),
+                        md5 = obj.optString("md5", ""),
+                        description = obj.optString("description", "")
+                    )
+                )
+            }
+            true
+        } catch (_: Exception) {
+            false
+        }
     }
 }

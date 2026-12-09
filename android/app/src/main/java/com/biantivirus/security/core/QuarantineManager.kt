@@ -213,6 +213,16 @@ class QuarantineManager(private val baseDirectory: File) {
         threatName: String,
         sha256: String
     ): QuarantineRecord {
+        val normHash = sha256.lowercase()
+        val existing = records.firstOrNull {
+            it.status == QuarantineStatus.QUARANTINED &&
+                it.sha256 == normHash &&
+                it.originalPath == originalPath
+        }
+        if (existing != null) {
+            return existing
+        }
+
         val usableSpace = quarantineDir.usableSpace
         // Check storage space if reported by filesystem
         if (usableSpace in 1 until (bytes.size + 1024 * 1024L)) {

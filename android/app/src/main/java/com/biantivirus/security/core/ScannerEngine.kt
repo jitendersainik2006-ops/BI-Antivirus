@@ -8,6 +8,9 @@ import java.io.ByteArrayInputStream
 import java.io.FileNotFoundException
 import java.io.InputStream
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.zip.ZipInputStream
 
 class ScannerEngine(
     private val signatureDb: SignatureDatabase,
@@ -15,11 +18,41 @@ class ScannerEngine(
     private val historyDb: ScanHistoryDatabase? = null
 ) {
 
+    // Duplicate scan avoidance cache: sha256 -> verified CLEAN ScanResult
+    private val recentCleanCache = ConcurrentHashMap<String, ScanResult>()
+    private val pauseRequested = AtomicBoolean(false)
+    private val cancelRequested = AtomicBoolean(false)
+
+    fun pauseScan() {
+        pauseRequested.set(true)
+    }
+
+    fun resumeScan() {
+        pauseRequested.set(false)
+    }
+
+    fun cancelScan() {
+        cancelRequested.set(true)
+        pauseRequested.set(false)
+    }
+
+    fun resetControlFlags() {
+        cancelRequested.set(false)
+        pauseRequested.set(false)
+    }
+
+    fun isPaused(): Boolean = pauseRequested.get()
+
+    fun clearScanCache() {
+        recentCleanCache.clear()
+    }
+
     // Set of extensions our mobile engines are equipped to inspect safely
     private val SUPPORTED_INSPECTION_EXTENSIONS = setOf(
-        "apk", "dex", "jar", "zip", "pdf", "txt", "doc", "docx",
-        "xls", "xlsx", "bin", "so", "elf", "jpg", "jpeg", "png",
-        "gif", "xml", "json", "mobileconfig", "ipa", "com"
+        "apk", "dex", "jar", "zip", "pdf", "txt", "md", "doc", "docx",
+        "xls", "xlsx", "pptx", "docm", "xlsm", "bin", "so", "elf", "jpg", "jpeg", "png",
+        "gif", "xml", "json", "mobileconfig", "ipa", "com",
+        "js", "sh", "ps1", "vbs", "bat", "py", "html", "htm"
     )
 
     fun scanStream(
@@ -31,7 +64,7 @@ class ScannerEngine(
         val scanId = "SCAN-" + UUID.randomUUID().toString().substring(0, 8).uppercase()
 
         // Check if thread was already cancelled or interrupted
-        if (Thread.currentThread().isInterrupted) {
+        if (Thread.currentThread().isInterrupted || cancelRequested.get()) {
             return ScanResult(
                 scanId = scanId,
                 fileName = fileName,
@@ -44,6 +77,14 @@ class ScannerEngine(
                 severity = ThreatSeverity.LOW,
                 errorMessage = "SCAN_CANCELLED: Scan was interrupted or cancelled by the user."
             )
+        }
+        while (pauseRequested.get() && !cancelRequested.get() && !Thread.currentThread().isInterrupted) {
+            try {
+                Thread.sleep(100)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                break
+            }
         }
 
         return try {
@@ -102,6 +143,16 @@ class ScannerEngine(
 
             // 3. Calculate cryptographic digests
             val hashResult = HashEngine.calculateHashes(ByteArrayInputStream(rawBytes))
+
+            // 3b. Duplicate scan avoidance for identical known-clean files
+            val cachedClean = recentCleanCache[hashResult.sha256]
+            if (cachedClean != null && totalBytes == cachedClean.fileSize) {
+                return cachedClean.copy(
+                    scanId = scanId,
+                    fileName = fileName,
+                    filePath = filePath
+                )
+            }
 
             // 4. Calculate Shannon entropy
             val entropy = EntropyCalculator.calculateEntropy(rawBytes)
@@ -168,6 +219,51 @@ class ScannerEngine(
                     historyDb?.recordScan(result)
                     return result
                 }
+
+                // In-memory inspection of small archive entries for nested EICAR/heuristic threats
+                if (extension == "zip") {
+                    try {
+                        ZipInputStream(ByteArrayInputStream(rawBytes)).use { zis ->
+                            var entryCount = 0
+                            var entry = zis.nextEntry
+                            while (entry != null && entryCount < 25) {
+                                entryCount++
+                                if (!entry.isDirectory) {
+                                    val entryBytes = zis.readNBytes(512 * 1024)
+                                    if (entryBytes.isNotEmpty()) {
+                                        val entryHeur = HeuristicEngine.evaluate(
+                                            fileName = entry.name,
+                                            fileSize = entryBytes.size.toLong(),
+                                            entropy = EntropyCalculator.calculateEntropy(entryBytes),
+                                            sampleBytes = entryBytes
+                                        )
+                                        if (entryHeur.isSuspicious) {
+                                            val result = ScanResult(
+                                                scanId = scanId,
+                                                fileName = fileName,
+                                                filePath = filePath,
+                                                fileSize = totalBytes,
+                                                sha256 = hashResult.sha256,
+                                                md5 = hashResult.md5,
+                                                entropy = entropy,
+                                                verdict = ScanVerdict.THREAT_DETECTED,
+                                                threatName = "Archive.${entryHeur.threatFamily ?: "MaliciousEntry"}",
+                                                threatFamily = entryHeur.threatFamily,
+                                                severity = entryHeur.severity,
+                                                matchedRules = entryHeur.matchedRules.map { "ARCHIVE($it)" }
+                                            )
+                                            historyDb?.recordScan(result)
+                                            return result
+                                        }
+                                    }
+                                }
+                                entry = zis.nextEntry
+                            }
+                        }
+                    } catch (_: Exception) {
+                        // Ignore malformed zip entry reads cleanly
+                    }
+                }
             }
 
             // 6. Magic Byte Header / Extension Spoofing Inspection
@@ -219,6 +315,70 @@ class ScannerEngine(
                 return result
             }
 
+            // 7b. Dalvik Multi-DEX Bytecode & Manifest Analysis (APK / DEX files)
+            if (extension == "apk" || extension == "dex") {
+                val manifestAudit = if (extension == "apk") {
+                    ApkManifestInspector.inspectApkStream(rawBytes)
+                } else {
+                    ApkManifestAuditResult(manifestFound = false)
+                }
+                val dexAudit = DexBytecodeAnalyzer.analyzeApkOrDexStream(fileName, rawBytes)
+                val combinedScore = (dexAudit.riskScore + manifestAudit.riskScore).coerceIn(0, 100)
+                val combinedRules = (dexAudit.indicators + dexAudit.apiCombinations + manifestAudit.findings).distinct()
+
+                if ((dexAudit.dexFound || manifestAudit.manifestFound) && combinedScore >= 50) {
+                    val result = ScanResult(
+                        scanId = scanId,
+                        fileName = fileName,
+                        filePath = filePath,
+                        fileSize = totalBytes,
+                        sha256 = hashResult.sha256,
+                        md5 = hashResult.md5,
+                        entropy = entropy,
+                        verdict = ScanVerdict.SUSPICIOUS,
+                        threatName = "Heuristic.AndroidOS.ApkDeepAnalysis",
+                        threatFamily = "SuspiciousBytecode",
+                        severity = if (combinedScore >= 75) ThreatSeverity.HIGH else ThreatSeverity.MEDIUM,
+                        matchedRules = combinedRules
+                    )
+                    historyDb?.recordScan(result)
+                    return result
+                }
+            }
+
+            // 7c. Office OOXML Macro Inspection (.docx / .xlsx / .pptx)
+            if (extension in setOf("docx", "xlsx", "pptx", "docm", "xlsm")) {
+                try {
+                    ZipInputStream(ByteArrayInputStream(rawBytes)).use { zis ->
+                        var entry = zis.nextEntry
+                        var count = 0
+                        while (entry != null && count < 120) {
+                            count++
+                            if (entry.name.lowercase().endsWith("vbaproject.bin")) {
+                                val result = ScanResult(
+                                    scanId = scanId,
+                                    fileName = fileName,
+                                    filePath = filePath,
+                                    fileSize = totalBytes,
+                                    sha256 = hashResult.sha256,
+                                    md5 = hashResult.md5,
+                                    entropy = entropy,
+                                    verdict = ScanVerdict.SUSPICIOUS,
+                                    threatName = "Heuristic.Document.EmbeddedVBAMacro",
+                                    threatFamily = "MacroDropper",
+                                    severity = if (extension in setOf("docx", "xlsx", "pptx")) ThreatSeverity.HIGH else ThreatSeverity.MEDIUM,
+                                    matchedRules = listOf("DOC:EMBEDDED_VBA_MACRO (${entry.name})")
+                                )
+                                historyDb?.recordScan(result)
+                                return result
+                            }
+                            entry = zis.nextEntry
+                        }
+                    }
+                } catch (_: Exception) {
+                }
+            }
+
             // 8. Genuine Clean Verdict (Passed all checks)
             val cleanResult = ScanResult(
                 scanId = scanId,
@@ -232,6 +392,10 @@ class ScannerEngine(
                 severity = ThreatSeverity.NONE,
                 matchedRules = emptyList()
             )
+            if (recentCleanCache.size > 500) {
+                recentCleanCache.clear()
+            }
+            recentCleanCache[hashResult.sha256] = cleanResult
             historyDb?.recordScan(cleanResult)
             cleanResult
 

@@ -147,6 +147,8 @@ class RealTimeGuard:
         self.events_processed = 0
         self.threats_detected = 0
         self.suppressed_self_events = 0
+        self.last_error: Optional[str] = None
+        self.inaccessible_paths: List[str] = []
         self._watcher_threads: List[threading.Thread] = []
         self.win32_watchers_active: int = 0
 
@@ -619,8 +621,15 @@ class RealTimeGuard:
                 if fast_hash:
                     self.reputation_cache.set_reputation(fast_hash, "CLEAN")
 
+        except PermissionError as pe:
+            self.error_count += 1
+            self.last_error = f"Permission denied: {pe}"
+            if str(file_path) not in self.inaccessible_paths:
+                self.inaccessible_paths.append(str(file_path))
+            logger.debug(f"Permission denied analyzing file in real-time guard: {pe}")
         except Exception as e:
             self.error_count += 1
+            self.last_error = str(e)
             logger.debug(f"Failed analyzing file in real-time guard: {e}")
 
     def get_guard_status(self) -> Dict[str, Any]:
@@ -637,6 +646,8 @@ class RealTimeGuard:
             "debounce_queue_size": len(self._debounce_queue),
             "known_files_count": len(self._known_file_states),
             "cache_stats": self.reputation_cache.stats(),
+            "last_error": self.last_error,
+            "inaccessible_paths_count": len(self.inaccessible_paths),
         }
 
     def get_health_status(self) -> Dict[str, Any]:
@@ -654,5 +665,20 @@ class RealTimeGuard:
             "threats_detected": self.threats_detected,
             "suppressed_self_events": self.suppressed_self_events,
             "error_count": self.error_count,
+            "last_error": self.last_error,
+            "inaccessible_paths_count": len(self.inaccessible_paths),
             "reputation_cache": self.reputation_cache.stats(),
         }
+
+    def get_diagnostics(self) -> Dict[str, Any]:
+        """Return detailed protection diagnostics without interfering with Windows Defender."""
+        health = self.get_health_status()
+        health["monitored_paths"] = [str(p) for p in self.monitored_paths]
+        health["priority_paths"] = [str(p) for p in self.priority_paths]
+        health["inaccessible_paths"] = list(self.inaccessible_paths)
+        health["watcher_mode"] = (
+            "WIN32_READ_DIRECTORY_CHANGES"
+            if getattr(self, "win32_watchers_active", 0) > 0
+            else "SAFE_POLLING"
+        )
+        return health

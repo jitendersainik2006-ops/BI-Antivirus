@@ -51,8 +51,13 @@ class StatusShield(tk.Canvas):
             icon = "ℹ"
             glow = "#0c2838"
 
-        # Outer glow circle
-        r_glow = s * 0.46
+        # Outer metallic gold perimeter & glow circle
+        r_outer = s * 0.48
+        self.create_oval(
+            cx - r_outer, cy - r_outer, cx + r_outer, cy + r_outer,
+            outline=THEME["border_gold"], width=1.5
+        )
+        r_glow = s * 0.44
         self.create_oval(cx - r_glow, cy - r_glow, cx + r_glow, cy + r_glow, fill=glow, outline="")
 
         # Shield Polygon points
@@ -78,6 +83,42 @@ class StatusShield(tk.Canvas):
             fill=accent,
             font=(THEME["font_family"], font_size, "bold")
         )
+
+
+class CircularScanRing(tk.Canvas):
+    """Lightweight Black & Gold circular scan indicator driven by real scan callbacks."""
+
+    def __init__(self, parent, size: int = 44, **kwargs):
+        super().__init__(
+            parent,
+            width=size,
+            height=size,
+            bg=THEME["bg_panel"],
+            highlightthickness=0,
+            **kwargs,
+        )
+        self.size = size
+        self._angle = 90
+        self.set_state(is_scanning=False, threats=0)
+
+    def set_state(self, is_scanning: bool, threats: int = 0) -> None:
+        self.delete("all")
+        pad = 4
+        s = self.size
+        self.create_oval(pad, pad, s - pad, s - pad, outline=THEME["border"], width=3)
+        if is_scanning:
+            self._angle = (self._angle - 28) % 360
+            self.create_arc(
+                pad, pad, s - pad, s - pad,
+                start=self._angle, extent=110,
+                style=tk.ARC, outline=THEME["accent_primary"], width=3.5,
+            )
+            self.create_text(s / 2, s / 2, text="⟳", fill=THEME["accent_primary"], font=(THEME["font_family"], 11, "bold"))
+        else:
+            color = THEME["status_threat"] if threats > 0 else THEME["status_safe"]
+            symbol = "!" if threats > 0 else "✓"
+            self.create_oval(pad, pad, s - pad, s - pad, outline=color, width=3)
+            self.create_text(s / 2, s / 2, text=symbol, fill=color, font=(THEME["font_family"], 12, "bold"))
 
 
 class StatCard(tk.Frame):

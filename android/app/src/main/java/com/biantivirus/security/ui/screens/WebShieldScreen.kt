@@ -137,6 +137,7 @@ fun WebShieldScreen(
                     WebVerdict.SAFE -> StatusSafe
                     WebVerdict.SUSPICIOUS -> GoldAccent
                     WebVerdict.PHISHING, WebVerdict.MALICIOUS -> StatusDanger
+                    WebVerdict.UNKNOWN -> TextSecondary
                 }
                 Box(
                     modifier = Modifier
@@ -173,9 +174,10 @@ fun WebShieldScreen(
                         }
                         Spacer(modifier = Modifier.height(10.dp))
                         val actionHint = when (res.verdict) {
-                            WebVerdict.SAFE -> "Recommended Action: Safe to proceed, but always verify HTTPS padlock and sender identity."
+                            WebVerdict.SAFE -> "Recommended Action: No offline indicators found (unlisted URLs are not guaranteed safe)."
                             WebVerdict.SUSPICIOUS -> "Recommended Action: Avoid entering passwords or payment details on this domain."
                             WebVerdict.PHISHING, WebVerdict.MALICIOUS -> "Recommended Action: Do NOT open this link or enter credentials. Delete the message immediately."
+                            WebVerdict.UNKNOWN -> "Recommended Action: URL could not be parsed or verified offline; proceed with caution."
                         }
                         Text(actionHint, color = GoldAccent, fontSize = 12.sp)
                     }

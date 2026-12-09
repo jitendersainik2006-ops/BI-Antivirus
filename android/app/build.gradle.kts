@@ -21,8 +21,8 @@ android {
         applicationId = "com.biantivirus.security"
         minSdk = 26
         targetSdk = 34
-        versionCode = 5
-        versionName = "1.2.1"
+        versionCode = 11
+        versionName = "2.3.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -74,6 +74,8 @@ android {
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
+            excludes += "/META-INF/versions/9/OSGI-INF/MANIFEST.MF"
+            excludes += "/META-INF/INDEX.LIST"
         }
     }
 
@@ -101,6 +103,11 @@ dependencies {
 
     // Security & Cryptography (AndroidX Security Crypto for KeyStore & EncryptedSharedPreferences)
     implementation("androidx.security:security-crypto:1.1.0-alpha06")
+
+    // Genuine Security Analysis Engines (DEX Bytecode Disassembly + X.509/PKCS#7 Certificate Verification)
+    implementation("org.smali:dexlib2:2.5.2")
+    implementation("org.bouncycastle:bcprov-jdk18on:1.78.1")
+    implementation("org.bouncycastle:bcpkix-jdk18on:1.78.1")
 
     // Coroutines & Concurrency
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")

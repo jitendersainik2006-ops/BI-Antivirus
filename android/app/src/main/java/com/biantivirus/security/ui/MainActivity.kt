@@ -57,7 +57,7 @@ class MainActivity : ComponentActivity() {
 
     private val app by lazy { application as BIAntivirusApp }
     private val postureAuditor by lazy { DevicePostureAuditor(this) }
-    private val webAuditor by lazy { com.biantivirus.security.core.WebReputationAuditor() }
+    private val webAuditor by lazy { com.biantivirus.security.core.WebReputationAuditor(this) }
     private val smartScanEngine by lazy {
         com.biantivirus.security.core.SmartScanEngine(
             context = this,
