@@ -18,13 +18,18 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.biantivirus.security.R
+import com.biantivirus.security.core.PermissionAuditItem
+import com.biantivirus.security.core.PermissionState
 import com.biantivirus.security.storage.PreferencesManager
 import com.biantivirus.security.ui.theme.*
 
 @Composable
 fun SettingsScreen(
     prefs: PreferencesManager,
-    onBackClick: () -> Unit
+    onBackClick: () -> Unit,
+    permissionItems: List<PermissionAuditItem> = emptyList(),
+    onRequestPermissionClick: (String) -> Unit = {},
+    onOpenSystemSettingsClick: () -> Unit = {}
 ) {
     var heuristicEnabled by remember { mutableStateOf(prefs.isHeuristicEnabled) }
     var autoQuarantine by remember { mutableStateOf(prefs.isAutoQuarantine) }
@@ -162,6 +167,59 @@ fun SettingsScreen(
                             color = TextSecondary,
                             fontSize = 12.sp
                         )
+                    }
+                }
+            }
+
+            if (permissionItems.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(24.dp))
+                Text(
+                    text = "PERMISSIONS & ACCESS REVIEW",
+                    color = TextSecondary,
+                    fontSize = 12.sp,
+                    style = MaterialTheme.typography.labelMedium
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(BgCard)
+                        .border(1.dp, BorderSubtle, RoundedCornerShape(12.dp))
+                        .padding(16.dp)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        permissionItems.forEach { item ->
+                            val statusColor = when (item.state) {
+                                PermissionState.GRANTED, PermissionState.NOT_REQUIRED -> StatusSafe
+                                PermissionState.DENIED -> GoldAccent
+                                PermissionState.PERMANENTLY_DENIED -> StatusDanger
+                            }
+                            Column {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(item.title, color = TextPrimary, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                                    Text(item.state.name, color = statusColor, fontSize = 11.sp)
+                                }
+                                Text("${item.explanation} (Feature: ${item.featureUsedBy})", color = TextSecondary, fontSize = 11.sp)
+                                if (item.state == PermissionState.DENIED && item.canRequestRuntime) {
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    OutlinedButton(onClick = { onRequestPermissionClick(item.id) }) {
+                                        Text("Allow Permission", color = GoldAccent, fontSize = 11.sp)
+                                    }
+                                } else if (item.state == PermissionState.PERMANENTLY_DENIED) {
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Text("Permission was denied permanently. Open Android Settings to enable it manually.", color = StatusDanger, fontSize = 11.sp)
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    OutlinedButton(onClick = onOpenSystemSettingsClick) {
+                                        Text("Open Android Settings", color = GoldAccent, fontSize = 11.sp)
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }

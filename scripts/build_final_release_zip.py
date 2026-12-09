@@ -12,7 +12,7 @@ from pathlib import Path
 ROOT = Path(r"D:\BI-Antivirus")
 RELEASE_DIR = ROOT / "release"
 RELEASE_DIR.mkdir(parents=True, exist_ok=True)
-ZIP_PATH = RELEASE_DIR / "BI_Antivirus_Windows_v1.2.0_Portable.zip"
+ZIP_PATH = RELEASE_DIR / "BI_Antivirus_Windows_v1.2.1_Portable.zip"
 
 INCLUDE_FILES = [
     "main.py",

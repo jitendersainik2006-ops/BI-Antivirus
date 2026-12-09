@@ -1,0 +1,108 @@
+/* ==========================================================================
+   BI Antivirus — Official Black & Gold UI & Report Stylesheet
+   Consistent across Windows & Android dark cyber themes
+   ========================================================================== */
+
+:root {
+  --bi-bg-darkest: #0a0a0c;
+  --bi-bg-dark: #121318;
+  --bi-bg-card: #181a22;
+  --bi-bg-hover: #222530;
+  --bi-bg-input: #0f1015;
+  --bi-border: #272a36;
+  --bi-gold: #d4af37;
+  --bi-gold-bright: #f3cf65;
+  --bi-gold-muted: #aa8c2c;
+  --bi-safe: #10b981;
+  --bi-warn: #f59e0b;
+  --bi-danger: #ef4444;
+  --bi-text-primary: #ffffff;
+  --bi-text-secondary: #9ca3af;
+  --bi-text-muted: #6b7280;
+  --bi-radius: 12px;
+  --bi-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  --bi-transition: 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  padding: 24px;
+  background-color: var(--bi-bg-darkest);
+  color: var(--bi-text-primary);
+  font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+  line-height: 1.5;
+}
+
+.bi-container {
+  max-width: 1120px;
+  margin: 0 auto;
+}
+
+.bi-card {
+  background: var(--bi-bg-card);
+  border: 1px solid var(--bi-border);
+  border-radius: var(--bi-radius);
+  padding: 20px;
+  box-shadow: var(--bi-shadow);
+  transition: border-color var(--bi-transition), transform var(--bi-transition), background-color var(--bi-transition);
+}
+
+.bi-card:hover {
+  border-color: var(--bi-gold);
+  background: var(--bi-bg-hover);
+  transform: translateY(-2px);
+}
+
+.bi-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 18px;
+  border-radius: 8px;
+  font-weight: 600;
+  font-size: 14px;
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: background-color var(--bi-transition), transform var(--bi-transition), box-shadow var(--bi-transition);
+}
+
+.bi-btn-primary {
+  background: linear-gradient(135deg, var(--bi-gold), var(--bi-gold-muted));
+  color: var(--bi-bg-darkest);
+}
+
+.bi-btn-primary:hover {
+  background: linear-gradient(135deg, var(--bi-gold-bright), var(--bi-gold));
+  box-shadow: 0 4px 14px rgba(212, 175, 55, 0.35);
+}
+
+.bi-btn-secondary {
+  background: var(--bi-bg-hover);
+  color: var(--bi-text-primary);
+  border-color: var(--bi-border);
+}
+
+.bi-btn-secondary:hover {
+  border-color: var(--bi-gold);
+  color: var(--bi-gold-bright);
+}
+
+.bi-badge-safe { color: var(--bi-safe); }
+.bi-badge-warn { color: var(--bi-warn); }
+.bi-badge-danger { color: var(--bi-danger); }
+
+.bi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 16px;
+}
+
+@media (max-width: 720px) {
+  body { padding: 14px; }
+  .bi-card { padding: 16px; }
+}

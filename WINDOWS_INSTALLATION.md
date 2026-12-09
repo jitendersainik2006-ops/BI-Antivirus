@@ -1,4 +1,4 @@
-# BI Antivirus v1.2.0 — Windows Installation Guide
+# BI Antivirus v1.2.1 — Windows Installation Guide
 
 ## System Requirements
 - **OS:** Windows 10 or Windows 11 (64-bit)
@@ -7,14 +7,14 @@
 
 ---
 
-## Option 1: Windows Installer (`BI_Antivirus_Windows_v1.2.0_Setup.exe`) — Recommended
+## Option 1: Windows Installer (`BI_Antivirus_Windows_v1.2.1_Setup.exe`) — Recommended
 
-1. Download **`BI_Antivirus_Windows_v1.2.0_Setup.exe`** from the **Windows Downloads** section of the v1.2.0 GitHub Release.
+1. Download **`BI_Antivirus_Windows_v1.2.1_Setup.exe`** from the **Windows Downloads** section of the v1.2.1 GitHub Release.
 2. Verify the SHA-256 checksum in PowerShell:
    ```powershell
-   (Get-FileHash -Path "BI_Antivirus_Windows_v1.2.0_Setup.exe" -Algorithm SHA256).Hash
+   (Get-FileHash -Path "BI_Antivirus_Windows_v1.2.1_Setup.exe" -Algorithm SHA256).Hash
    ```
-3. Double-click `BI_Antivirus_Windows_v1.2.0_Setup.exe` and follow the setup wizard:
+3. Double-click `BI_Antivirus_Windows_v1.2.1_Setup.exe` and follow the setup wizard:
    - Checks Python 3.10+ availability.
    - Installs BI Antivirus cleanly and creates Desktop and Start Menu shortcuts.
 4. **Upgrading:** Run the new installer over an existing installation. Your settings (`settings.json`), signature database (`signatures.db`), license data, and encrypted Quarantine Vault are preserved automatically.
@@ -22,9 +22,9 @@
 
 ---
 
-## Option 2: Portable Package (`BI_Antivirus_Windows_v1.2.0_Portable.zip`)
+## Option 2: Portable Package (`BI_Antivirus_Windows_v1.2.1_Portable.zip`)
 
-1. Download **`BI_Antivirus_Windows_v1.2.0_Portable.zip`** from the **Windows Downloads** section.
+1. Download **`BI_Antivirus_Windows_v1.2.1_Portable.zip`** from the **Windows Downloads** section.
 2. Extract the ZIP to a dedicated folder (for example, `D:\BI-Antivirus-Portable`).
 3. Install Python dependencies (if not already installed):
    ```powershell

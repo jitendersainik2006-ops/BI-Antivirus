@@ -86,6 +86,9 @@ class StatCard(tk.Frame):
     def __init__(self, parent, title: str, value: str, subtext: str = "", accent: str = None, **kwargs):
         super().__init__(parent, bg=THEME["bg_panel"], padx=14, pady=12, **kwargs)
         self.accent_color = accent or THEME["accent_primary"]
+        self.configure(highlightbackground=THEME["border"], highlightthickness=1)
+        self.bind("<Enter>", lambda _e: self.configure(highlightbackground=self.accent_color))
+        self.bind("<Leave>", lambda _e: self.configure(highlightbackground=THEME["border"]))
 
         # Accent top border indicator
         top_bar = tk.Frame(self, bg=self.accent_color, height=3)
@@ -143,8 +146,10 @@ class ActionCard(tk.Frame):
         super().__init__(parent, bg=THEME["bg_panel"], padx=16, pady=16, **kwargs)
         accent_color = accent or THEME["accent_primary"]
 
-        # Border outline effect
-        self.configure(highlightbackground=THEME["border"], highlightthickness=1)
+        # Border outline effect with smooth Gold hover highlight
+        self.configure(highlightbackground=THEME["border"], highlightthickness=1, cursor="hand2")
+        self.bind("<Enter>", lambda _e: self.configure(highlightbackground=accent_color))
+        self.bind("<Leave>", lambda _e: self.configure(highlightbackground=THEME["border"]))
 
         title_lbl = tk.Label(
             self,

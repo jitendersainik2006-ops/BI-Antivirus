@@ -469,15 +469,15 @@ fun ActionCard(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(BgCard)
-            .border(1.dp, BorderSubtle, RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick)
-            .padding(16.dp)
+    Surface(
+        onClick = onClick,
+        modifier = modifier.border(1.dp, BorderSubtle, RoundedCornerShape(12.dp)),
+        shape = RoundedCornerShape(12.dp),
+        color = BgCard,
+        shadowElevation = 4.dp,
+        tonalElevation = 2.dp
     ) {
-        Column {
+        Column(modifier = Modifier.padding(16.dp)) {
             Icon(
                 imageVector = icon,
                 contentDescription = title,

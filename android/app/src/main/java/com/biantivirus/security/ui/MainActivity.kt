@@ -73,6 +73,43 @@ class MainActivity : ComponentActivity() {
     private var smartProgressMessage by mutableStateOf("")
     private var lastBoostResult by mutableStateOf<com.biantivirus.security.core.BoostResult?>(null)
 
+    private var permissionItems by mutableStateOf<List<com.biantivirus.security.core.PermissionAuditItem>>(emptyList())
+    private var notificationGranted by mutableStateOf(true)
+    private var notificationRequestedBefore by mutableStateOf(false)
+
+    private val requestNotificationLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        notificationRequestedBefore = true
+        refreshPermissions()
+        val msg = if (granted) {
+            "Scan progress notifications enabled."
+        } else {
+            "Notifications not granted. You can still use all scanning features in limited alert mode."
+        }
+        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+    }
+
+    private fun refreshPermissions() {
+        val shouldShow = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            shouldShowRequestPermissionRationale(android.Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            false
+        }
+        val notifState = com.biantivirus.security.core.PermissionHelper.getNotificationState(
+            context = this,
+            wasRequestedBefore = notificationRequestedBefore,
+            shouldShowRationale = shouldShow
+        )
+        notificationGranted = (notifState == com.biantivirus.security.core.PermissionState.GRANTED || notifState == com.biantivirus.security.core.PermissionState.NOT_REQUIRED)
+        permissionItems = com.biantivirus.security.core.PermissionHelper.buildPermissionItems(notifState)
+    }
+
+    private fun requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            notificationRequestedBefore = true
+            requestNotificationLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
     private var currentScreen by mutableStateOf(CurrentScreen.DASHBOARD)
     private val navigationStack = mutableStateListOf<CurrentScreen>()
     private var showExitConfirmDialog by mutableStateOf(false)
@@ -137,10 +174,11 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Pre-load active quarantine items
+        // Pre-load active quarantine items & permissions
         quarantineRecords = app.quarantineManager.getActiveQuarantinedItems()
         oemStatus = app.oemBackgroundManager.getBackgroundStatus()
         licenseSummary = app.licenseManager.getStatusSummary()
+        refreshPermissions()
 
         // Initial security health score calculation
         refreshSecurityScore()
@@ -162,7 +200,10 @@ class MainActivity : ComponentActivity() {
                             app.preferencesManager.isFirstRunCompleted = true
                             navigationStack.clear()
                             currentScreen = CurrentScreen.DASHBOARD
-                        }
+                        },
+                        notificationPermissionGranted = notificationGranted,
+                        showNotificationPrompt = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU,
+                        onAllowNotificationsClick = { requestNotificationPermissionIfNeeded() }
                     )
 
                     CurrentScreen.DASHBOARD -> DashboardScreen(
@@ -280,7 +321,20 @@ class MainActivity : ComponentActivity() {
 
                     CurrentScreen.SETTINGS -> SettingsScreen(
                         prefs = app.preferencesManager,
-                        onBackClick = { navigateBack() }
+                        onBackClick = { navigateBack() },
+                        permissionItems = permissionItems,
+                        onRequestPermissionClick = { id ->
+                            if (id == "notifications") {
+                                requestNotificationPermissionIfNeeded()
+                            }
+                        },
+                        onOpenSystemSettingsClick = {
+                            try {
+                                startActivity(com.biantivirus.security.core.PermissionHelper.createAppSettingsIntent(packageName))
+                            } catch (e: Exception) {
+                                Toast.makeText(this, "Cannot open settings: ${e.message}", Toast.LENGTH_SHORT).show()
+                            }
+                        }
                     )
 
                     CurrentScreen.LICENSE -> {
@@ -353,6 +407,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshPermissions()
     }
 
     private fun refreshSecurityScore() {

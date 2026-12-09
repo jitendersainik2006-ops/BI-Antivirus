@@ -56,18 +56,25 @@ def apply_theme(root: tk.Tk) -> ttk.Style:
         font=(THEME["font_family"], 18, "bold"),
     )
 
-    # Modern Dark Buttons
+    # Modern Dark Buttons with crisp hover/disabled states
     style.configure(
         "Primary.TButton",
         background=THEME["accent_primary"],
-        foreground="#000000",
+        foreground="#0a0a0c",
         font=(THEME["font_family"], 10, "bold"),
-        padding=(16, 8),
-        borderwidth=0,
+        padding=(18, 9),
+        borderwidth=1,
+        bordercolor=THEME["accent_primary"],
+        focuscolor=THEME["accent_hover"],
     )
     style.map(
         "Primary.TButton",
-        background=[("active", THEME["accent_hover"]), ("pressed", THEME["accent_primary"])],
+        background=[
+            ("disabled", THEME["border"]),
+            ("pressed", THEME["accent_secondary"]),
+            ("active", THEME["accent_hover"]),
+        ],
+        foreground=[("disabled", THEME["text_muted"]), ("active", "#0a0a0c")],
     )
 
     style.configure(
@@ -75,12 +82,15 @@ def apply_theme(root: tk.Tk) -> ttk.Style:
         background=THEME["bg_panel_hover"],
         foreground=THEME["text_primary"],
         font=(THEME["font_family"], 9, "bold"),
-        padding=(12, 6),
-        borderwidth=0,
+        padding=(14, 7),
+        borderwidth=1,
+        bordercolor=THEME["border"],
     )
     style.map(
         "Secondary.TButton",
-        background=[("active", THEME["border_highlight"])],
+        background=[("disabled", THEME["bg_dark"]), ("pressed", THEME["bg_panel"]), ("active", "#2b2f3d")],
+        bordercolor=[("active", THEME["border_highlight"])],
+        foreground=[("disabled", THEME["text_muted"]), ("active", THEME["accent_hover"])],
     )
 
     style.configure(
@@ -88,12 +98,12 @@ def apply_theme(root: tk.Tk) -> ttk.Style:
         background=THEME["status_threat"],
         foreground="#ffffff",
         font=(THEME["font_family"], 9, "bold"),
-        padding=(12, 6),
+        padding=(14, 7),
         borderwidth=0,
     )
     style.map(
         "Danger.TButton",
-        background=[("active", "#ff5c7a")],
+        background=[("disabled", THEME["border"]), ("active", "#f87171")],
     )
 
     # Sidebar Nav Buttons
@@ -103,7 +113,7 @@ def apply_theme(root: tk.Tk) -> ttk.Style:
         foreground=THEME["text_secondary"],
         font=(THEME["font_family"], 10),
         anchor="w",
-        padding=(16, 10),
+        padding=(16, 11),
         borderwidth=0,
     )
     style.map(
@@ -118,8 +128,26 @@ def apply_theme(root: tk.Tk) -> ttk.Style:
         foreground=THEME["accent_primary"],
         font=(THEME["font_family"], 10, "bold"),
         anchor="w",
-        padding=(16, 10),
-        borderwidth=0,
+        padding=(16, 11),
+        borderwidth=1,
+        bordercolor=THEME["border_highlight"],
+    )
+
+    # Scrollbar & Combobox (Dark Black & Gold)
+    style.configure(
+        "Vertical.TScrollbar",
+        background=THEME["bg_panel"],
+        troughcolor=THEME["bg_darkest"],
+        bordercolor=THEME["border"],
+        arrowcolor=THEME["accent_primary"],
+    )
+    style.configure(
+        "TCombobox",
+        fieldbackground=THEME["bg_input"],
+        background=THEME["bg_panel"],
+        foreground=THEME["text_primary"],
+        arrowcolor=THEME["accent_primary"],
+        bordercolor=THEME["border"],
     )
 
     # Progressbar

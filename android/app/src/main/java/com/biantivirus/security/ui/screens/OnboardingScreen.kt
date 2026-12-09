@@ -32,7 +32,10 @@ import com.biantivirus.security.ui.theme.*
 
 @Composable
 fun OnboardingScreen(
-    onActivateProtection: () -> Unit
+    onActivateProtection: () -> Unit,
+    notificationPermissionGranted: Boolean = true,
+    showNotificationPrompt: Boolean = false,
+    onAllowNotificationsClick: () -> Unit = {}
 ) {
     val scrollState = rememberScrollState()
     var revealed by remember { mutableStateOf(false) }
@@ -144,7 +147,46 @@ fun OnboardingScreen(
             )
         }
 
-        Spacer(modifier = Modifier.height(32.dp))
+        Spacer(modifier = Modifier.height(24.dp))
+
+        if (showNotificationPrompt && !notificationPermissionGranted) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(BgCard)
+                    .border(1.dp, GoldAccent, RoundedCornerShape(12.dp))
+                    .padding(14.dp)
+            ) {
+                Column {
+                    Text(
+                        text = "Optional Permission: Scan Notifications",
+                        color = GoldAccent,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Used only to show progress alerts when you manually run a scan. You can choose Not Now and still use all scanning features.",
+                        color = TextSecondary,
+                        fontSize = 12.sp
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Button(
+                            onClick = onAllowNotificationsClick,
+                            colors = ButtonDefaults.buttonColors(containerColor = GoldAccent, contentColor = BgDarkest),
+                            shape = RoundedCornerShape(8.dp)
+                        ) { Text("Allow", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+                        OutlinedButton(
+                            onClick = onActivateProtection,
+                            shape = RoundedCornerShape(8.dp)
+                        ) { Text("Not Now", color = TextSecondary, fontSize = 12.sp) }
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(14.dp))
+        }
 
         // Activation Button
         Button(
