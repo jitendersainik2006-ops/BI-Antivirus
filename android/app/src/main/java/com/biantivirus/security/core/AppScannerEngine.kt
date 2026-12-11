@@ -524,6 +524,9 @@ class AppScannerEngine(
     }
 
     companion object {
+        const val SANDBOX_LIMITATION_NOTICE =
+            "Android sandboxing protects private data directories of other apps. BI Antivirus inspects " +
+                "accessible installed APKs, manifests, DEX bytecode, signing certificates, and user-selected files."
         val TRUSTED_OFFICIAL_SIGNERS: Map<String, String> = mapOf(
             "com.biantivirus.security" to "246a5726817e1afb96b3f107ca00e88a76636f62c3d50109ad9f0e1109641917"
         )

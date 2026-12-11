@@ -305,7 +305,13 @@ class MainActivity : ComponentActivity() {
                                 val intent = app.privacyAuditor.createAppDetailsIntent(pkg)
                                 startActivity(intent)
                             },
-                            onBackClick = { navigateBack() }
+                            onBackClick = { navigateBack() },
+                            recommendations = app.privacyAuditor.auditSecurityRecommendations(
+                                autoQuarantineEnabled = app.preferencesManager.isAutoQuarantine,
+                                notificationsGranted = notificationGranted,
+                                highRiskAppsCount = report.highRiskAppsCount
+                            ),
+                            offlineIntelMetadata = app.signatureDatabase.getCatalogMetadata()
                         )
                     }
 

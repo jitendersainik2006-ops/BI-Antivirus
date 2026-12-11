@@ -55,6 +55,10 @@ class OverviewView(tk.Frame):
         from bi_antivirus.ui.views.performance_center_view import PerformanceCenterDialog
         PerformanceCenterDialog(self, self.engine)
 
+    def _open_privacy_advisor(self) -> None:
+        from bi_antivirus.ui.views.privacy_advisor_view import PrivacyAdvisorDialog
+        PrivacyAdvisorDialog(self, self.engine, on_navigate=self.on_navigate)
+
     def _build_ui(self) -> None:
         # 0. Welcome & Membership Header Strip
         welcome_bar = tk.Frame(self, bg=THEME["bg_darkest"])
@@ -96,6 +100,14 @@ class OverviewView(tk.Frame):
             highlightthickness=1,
         )
         self.membership_pill.pack(side="left", padx=(0, 8))
+
+        self.btn_privacy_advisor = ttk.Button(
+            w_right,
+            text="🛡️ Privacy Advisor",
+            style="Secondary.TButton",
+            command=self._open_privacy_advisor,
+        )
+        self.btn_privacy_advisor.pack(side="left", padx=(0, 8))
 
         self.btn_performance_center = ttk.Button(
             w_right,

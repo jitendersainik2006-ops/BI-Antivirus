@@ -36,6 +36,14 @@ data class AppPrivacyProfile(
     val recommendation: String
 )
 
+data class SecuritySettingRecommendation(
+    val id: String,
+    val title: String,
+    val riskLevel: PrivacyRiskLevel,
+    val explanation: String,
+    val recommendation: String
+)
+
 data class PrivacyAuditReport(
     val reportId: String = "PRIV-" + UUID.randomUUID().toString().substring(0, 8).uppercase(),
     val timestamp: Long = System.currentTimeMillis(),
@@ -252,5 +260,59 @@ class PrivacyAuditor(private val context: Context? = null) {
             data = Uri.fromParts("package", packageName, null)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
+    }
+
+    fun auditSecurityRecommendations(
+        autoQuarantineEnabled: Boolean,
+        notificationsGranted: Boolean,
+        highRiskAppsCount: Int
+    ): List<SecuritySettingRecommendation> {
+        val list = mutableListOf<SecuritySettingRecommendation>()
+        if (highRiskAppsCount > 0) {
+            list.add(
+                SecuritySettingRecommendation(
+                    id = "HIGH_RISK_APPS",
+                    title = "$highRiskAppsCount App(s) Hold High-Risk Permissions",
+                    riskLevel = PrivacyRiskLevel.HIGH,
+                    explanation = "Installed apps with Accessibility, Device Admin, or SMS permissions can access sensitive data.",
+                    recommendation = "Review each flagged app below and revoke unneeded permissions in Android App Settings."
+                )
+            )
+        } else {
+            list.add(
+                SecuritySettingRecommendation(
+                    id = "APPS_PERMS_LOW",
+                    title = "No High-Risk App Permission Profiles Detected",
+                    riskLevel = PrivacyRiskLevel.LOW,
+                    explanation = "Audited installed apps do not show excessive sensitive permission combinations.",
+                    recommendation = "Continue reviewing newly installed apps periodically."
+                )
+            )
+        }
+
+        if (autoQuarantineEnabled) {
+            list.add(
+                SecuritySettingRecommendation(
+                    id = "AUTO_QUARANTINE_ON",
+                    title = "Automatic Threat Vaulting is Enabled",
+                    riskLevel = PrivacyRiskLevel.MEDIUM,
+                    explanation = "Files flagged during user-initiated scans may be vaulted automatically without a confirmation prompt.",
+                    recommendation = "Disable Automatic Threat Vaulting in Settings if you prefer explicit confirmation first."
+                )
+            )
+        }
+
+        if (!notificationsGranted) {
+            list.add(
+                SecuritySettingRecommendation(
+                    id = "NOTIFICATIONS_OFF",
+                    title = "Scan Alert Notifications Disabled",
+                    riskLevel = PrivacyRiskLevel.LOW,
+                    explanation = "BI Antivirus remains usable, but scan alerts only appear inside the app.",
+                    recommendation = "You may optionally grant notification permission in Settings -> Permissions."
+                )
+            )
+        }
+        return list
     }
 }

@@ -268,3 +268,55 @@ class ThreatIntelEngine:
             "feed_id": db_status.get("feed_id", DEFAULT_FEED_ID) if db_status else DEFAULT_FEED_ID,
             "publisher": db_status.get("publisher", "BI Antivirus") if db_status else "BI Antivirus",
         }
+
+    def verify_offline_database_integrity(self, db_path: Optional[Path] = None) -> Dict[str, Any]:
+        """Verify local SQLite signature database integrity and compute its SHA-256 digest."""
+        import sqlite3
+        from bi_antivirus.config import SIGNATURE_DB_VERSION
+
+        target = Path(db_path or SIGNATURES_DB_PATH)
+        if not target.exists() or not target.is_file():
+            return {
+                "offline_ready": False,
+                "integrity_verified": False,
+                "version": SIGNATURE_DB_VERSION,
+                "signature_count": 0,
+                "sha256": None,
+                "updated_at": None,
+                "error": f"Database file not found: {target}",
+            }
+
+        sha256 = hashlib.sha256(target.read_bytes()).hexdigest()
+        sig_count = 0
+        pragma_ok = False
+        try:
+            conn = sqlite3.connect(str(target))
+            try:
+                chk = conn.execute("PRAGMA integrity_check").fetchone()
+                pragma_ok = bool(chk and str(chk[0]).lower() == "ok")
+                h_row = conn.execute("SELECT COUNT(*) FROM hash_signatures").fetchone()
+                p_row = conn.execute("SELECT COUNT(*) FROM pattern_signatures").fetchone()
+                sig_count = (int(h_row[0]) if h_row else 0) + (int(p_row[0]) if p_row else 0)
+            finally:
+                conn.close()
+        except Exception as exc:
+            return {
+                "offline_ready": False,
+                "integrity_verified": False,
+                "version": SIGNATURE_DB_VERSION,
+                "signature_count": 0,
+                "sha256": sha256,
+                "updated_at": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(target.stat().st_mtime)),
+                "error": str(exc),
+            }
+
+        mtime_str = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(target.stat().st_mtime))
+        return {
+            "offline_ready": pragma_ok,
+            "integrity_verified": pragma_ok,
+            "version": SIGNATURE_DB_VERSION,
+            "signature_count": sig_count,
+            "sha256": sha256,
+            "updated_at": mtime_str,
+            "db_path": str(target),
+        }

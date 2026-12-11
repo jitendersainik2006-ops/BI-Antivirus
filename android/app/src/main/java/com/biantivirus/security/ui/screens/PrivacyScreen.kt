@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.sp
 import com.biantivirus.security.core.AppPrivacyProfile
 import com.biantivirus.security.core.PrivacyAuditReport
 import com.biantivirus.security.core.PrivacyRiskLevel
+import com.biantivirus.security.core.SecuritySettingRecommendation
 import com.biantivirus.security.ui.theme.*
 
 @Composable
@@ -30,7 +31,9 @@ fun PrivacyScreen(
     isAuditing: Boolean,
     onRefreshAudit: () -> Unit,
     onManageApp: (String) -> Unit,
-    onBackClick: () -> Unit
+    onBackClick: () -> Unit,
+    recommendations: List<SecuritySettingRecommendation> = emptyList(),
+    offlineIntelMetadata: Map<String, String> = emptyMap()
 ) {
     var selectedCategory by remember { mutableStateOf("ALL") }
 
@@ -138,7 +141,64 @@ fun PrivacyScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(12.dp))
+
+            if (offlineIntelMetadata.isNotEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(BgCard)
+                        .border(1.dp, BorderSubtle, RoundedCornerShape(12.dp))
+                        .padding(12.dp)
+                ) {
+                    Column {
+                        Text("OFFLINE THREAT INTELLIGENCE", color = GoldAccent, fontSize = 11.sp)
+                        Spacer(modifier = Modifier.height(4.dp))
+                        val ver = offlineIntelMetadata["catalog_version"] ?: "2026.12"
+                        val cnt = offlineIntelMetadata["signature_count"] ?: "0"
+                        val updated = offlineIntelMetadata["generated_at"] ?: "Local"
+                        Text(
+                            "DB v$ver • $cnt Signatures • Updated $updated (Offline Ready)",
+                            color = TextSecondary,
+                            fontSize = 11.sp
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+            }
+
+            if (recommendations.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    recommendations.take(3).forEach { rec ->
+                        val recColor = when (rec.riskLevel) {
+                            PrivacyRiskLevel.HIGH, PrivacyRiskLevel.CRITICAL -> StatusDanger
+                            PrivacyRiskLevel.MEDIUM -> StatusWarning
+                            PrivacyRiskLevel.LOW -> StatusSafe
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(BgCard)
+                                .border(1.dp, BorderSubtle, RoundedCornerShape(10.dp))
+                                .padding(10.dp)
+                        ) {
+                            Column {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(rec.title, color = TextPrimary, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                                    Text(rec.riskLevel.name, color = recColor, fontSize = 11.sp)
+                                }
+                                Text(rec.recommendation, color = TextSecondary, fontSize = 11.sp)
+                            }
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+            }
 
             // Category Filter Pills
             Row(

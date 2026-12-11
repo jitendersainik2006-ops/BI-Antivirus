@@ -15,6 +15,7 @@ class SignatureDatabase(private val context: Context? = null) {
     private var catalogVersion: String = "2026.12.0"
     private var sourceAttribution: String = "BI Antivirus Built-in Signature Catalog"
     private var generatedAt: String = "2026-12-09T00:00:00Z"
+    private var catalogSha256: String = ""
 
     init {
         // Built-in foundational test signatures
@@ -105,7 +106,13 @@ class SignatureDatabase(private val context: Context? = null) {
             val assetManager = context.assets
             val inputStream: InputStream = assetManager.open("mobile_threat_signatures.json")
             val jsonText = inputStream.bufferedReader().use { it.readText() }
+            catalogSha256 = MessageDigest.getInstance("SHA-256")
+                .digest(jsonText.toByteArray(Charsets.UTF_8))
+                .joinToString("") { "%02x".format(it) }
             val root = JSONObject(jsonText)
+            catalogVersion = root.optString("catalog_version", catalogVersion)
+            sourceAttribution = root.optString("source_attribution", sourceAttribution)
+            generatedAt = root.optString("generated_at", generatedAt)
             val signaturesArray = root.optJSONArray("signatures")
 
             if (signaturesArray != null) {
@@ -150,8 +157,24 @@ class SignatureDatabase(private val context: Context? = null) {
         "catalog_version" to catalogVersion,
         "source_attribution" to sourceAttribution,
         "generated_at" to generatedAt,
-        "signature_count" to sha256Index.size.toString()
+        "signature_count" to sha256Index.size.toString(),
+        "catalog_sha256" to catalogSha256,
+        "offline_ready" to (sha256Index.isNotEmpty()).toString()
     )
+
+    fun verifyOfflineCatalogIntegrity(expectedSha256: String? = null): Map<String, Any> {
+        val hasBuiltIn = sha256Index.isNotEmpty()
+        val hashMatch = expectedSha256 == null ||
+            (catalogSha256.isNotBlank() && catalogSha256.equals(expectedSha256.trim(), ignoreCase = true))
+        return mapOf(
+            "offline_ready" to hasBuiltIn,
+            "integrity_verified" to (hasBuiltIn && hashMatch),
+            "version" to catalogVersion,
+            "updated_at" to generatedAt,
+            "signature_count" to sha256Index.size,
+            "sha256" to catalogSha256
+        )
+    }
 
     fun verifyAndApplyIncrementalUpdate(jsonText: String, expectedSha256: String? = null): Boolean {
         return try {
