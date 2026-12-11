@@ -24,7 +24,7 @@ class TestV260SecurityUpgrade(unittest.TestCase):
         shutil.rmtree(self.tmp_dir, ignore_errors=True)
 
     def test_offline_threat_intel_integrity_and_metadata(self):
-        self.assertEqual(APP_VERSION, "2.7.0")
+        self.assertEqual(APP_VERSION, "2.7.1")
         intel = ThreatIntelEngine(data_dir=self.tmp_dir)
         meta = intel.verify_offline_database_integrity()
         self.assertTrue(meta["offline_ready"])

@@ -48,7 +48,7 @@ for _directory in (DATA_DIR, LOGS_DIR, QUARANTINE_DIR, QUARANTINE_VAULT_DIR, REP
 # Application Meta
 APP_NAME = "BI Antivirus"
 APP_SUBTITLE = "Black Intel Cyber Defense Platform"
-APP_VERSION = "2.7.0"
+APP_VERSION = "2.7.1"
 ENGINE_VERSION = "2026.11-RELEASE"
 SIGNATURE_DB_VERSION = "2026.11.02.1"
 

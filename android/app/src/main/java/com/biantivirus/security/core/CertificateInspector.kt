@@ -81,7 +81,7 @@ object CertificateInspector {
     }
 
     fun inspectApkSigningBlock(apkFile: File): CertificateAuditInfo {
-        if (!apkFile.exists() || !apkFile.canRead() || apkFile.length() > 64L * 1024L * 1024L) {
+        if (!apkFile.exists() || !apkFile.canRead() || apkFile.length() > 250L * 1024L * 1024L) {
             return CertificateAuditInfo(parsed = false)
         }
         return try {

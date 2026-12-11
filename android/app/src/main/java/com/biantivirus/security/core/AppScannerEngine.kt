@@ -371,10 +371,14 @@ class AppScannerEngine(
                 confidence = 95
                 evidence.add("CERT:OFFICIAL_PUBLISHER_VERIFIED")
             }
-        } else if (isTrustedStoreOrSystem && certSha256.isNotEmpty() && verdict == ScanVerdict.CLEAN) {
+        } else if (isSystem && certSha256.isNotEmpty() && verdict == ScanVerdict.CLEAN) {
             classification = AppClassification.VERIFIED
             confidence = 85
-            evidence.add(if (isSystem) "SYSTEM_SIGNED_PACKAGE" else "STORE_PROVENANCE_VERIFIED:${provenance.name}")
+            evidence.add("SYSTEM_SIGNED_PACKAGE")
+        } else if (isTrustedStoreOrSystem && verdict == ScanVerdict.CLEAN) {
+            // Provenance alone does NOT prove publisher identity; preserve UNKNOWN when unpinned
+            classification = AppClassification.UNKNOWN
+            evidence.add("STORE_PROVENANCE:${provenance.name}")
         }
 
         // 5. Multi-Layer Static APK, Split APK, Native Libs, X.509 Cert & Multi-DEX Analysis

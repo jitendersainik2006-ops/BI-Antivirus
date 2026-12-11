@@ -71,7 +71,7 @@ object DexBytecodeAnalyzer {
     }
 
     fun analyzeApkFile(apkFile: File): DexAnalysisResult {
-        if (!apkFile.exists() || !apkFile.canRead() || apkFile.length() > 80L * 1024L * 1024L) {
+        if (!apkFile.exists() || !apkFile.canRead() || apkFile.length() > 250L * 1024L * 1024L) {
             return DexAnalysisResult(dexFound = false)
         }
         return try {
@@ -257,9 +257,13 @@ object DexBytecodeAnalyzer {
             evidence.add("API combination: Clipboard access paired with raw IP C2 and dynamic loader")
             riskScore += 45
         }
-        if (hasSurveillanceCapture && ("DEX:SILENT_SMS_SEND" in indicators || ("DEX:ACCESSIBILITY_SERVICE_IMPL" in indicators && "DEX:HARDCODED_RAW_IP_URL" in indicators))) {
+        if (hasSurveillanceCapture && (
+                ("DEX:SILENT_SMS_SEND" in indicators && ("DEX:DYNAMIC_CODE_LOADER" in indicators || "DEX:HARDCODED_RAW_IP_URL" in indicators)) ||
+                    ("DEX:ACCESSIBILITY_SERVICE_IMPL" in indicators && "DEX:HARDCODED_RAW_IP_URL" in indicators)
+                )
+        ) {
             combinations.add("COMBO:SURVEILLANCE_SPYWARE")
-            evidence.add("API combination: Audio/Camera capture paired with silent SMS or Accessibility + raw IP C2")
+            evidence.add("API combination: Audio/Camera capture paired with covert SMS/Accessibility and dynamic loader or raw IP C2")
             riskScore += 45
         }
         if (hasBulkCipher && ("DEX:DEVICE_ADMIN_CONTROL" in indicators || "DEX:DEVICE_ADMIN_RECEIVER" in indicators)) {
