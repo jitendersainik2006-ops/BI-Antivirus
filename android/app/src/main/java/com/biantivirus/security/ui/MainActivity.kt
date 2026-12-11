@@ -12,6 +12,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -76,6 +78,9 @@ class MainActivity : ComponentActivity() {
     private var permissionItems by mutableStateOf<List<com.biantivirus.security.core.PermissionAuditItem>>(emptyList())
     private var notificationGranted by mutableStateOf(true)
     private var notificationRequestedBefore by mutableStateOf(false)
+    private var uiTheme by mutableStateOf(com.biantivirus.security.storage.PreferencesManager.THEME_CLASSIC_BLACK_GOLD)
+    private var uiAccent by mutableStateOf(com.biantivirus.security.storage.PreferencesManager.ACCENT_GOLD)
+    private var uiAnimationsEnabled by mutableStateOf(true)
 
     private val requestNotificationLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         notificationRequestedBefore = true
@@ -178,6 +183,9 @@ class MainActivity : ComponentActivity() {
         quarantineRecords = app.quarantineManager.getActiveQuarantinedItems()
         oemStatus = app.oemBackgroundManager.getBackgroundStatus()
         licenseSummary = app.licenseManager.getStatusSummary()
+        uiTheme = app.preferencesManager.getUiTheme()
+        uiAccent = app.preferencesManager.getUiAccent()
+        uiAnimationsEnabled = app.preferencesManager.isAnimationsEnabled()
         refreshPermissions()
 
         // Initial security health score calculation
@@ -189,12 +197,21 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            BIAntivirusTheme {
+            BIAntivirusTheme(
+                themeKey = uiTheme,
+                accentKey = uiAccent,
+                animationsEnabled = uiAnimationsEnabled
+            ) {
                 BackHandler(enabled = true) {
                     navigateBack()
                 }
 
-                when (currentScreen) {
+                Crossfade(
+                    targetState = currentScreen,
+                    animationSpec = tween(durationMillis = if (uiAnimationsEnabled) 220 else 0),
+                    label = "screenTransition"
+                ) { activeScreen ->
+                    when (activeScreen) {
                     CurrentScreen.ONBOARDING -> OnboardingScreen(
                         onActivateProtection = {
                             app.preferencesManager.isFirstRunCompleted = true
@@ -334,6 +351,11 @@ class MainActivity : ComponentActivity() {
                             } catch (e: Exception) {
                                 Toast.makeText(this, "Cannot open settings: ${e.message}", Toast.LENGTH_SHORT).show()
                             }
+                        },
+                        onAppearanceChanged = { themeKey, accentKey, animEnabled ->
+                            uiTheme = themeKey
+                            uiAccent = accentKey
+                            uiAnimationsEnabled = animEnabled
                         }
                     )
 
@@ -376,6 +398,7 @@ class MainActivity : ComponentActivity() {
                         onIssueActionClick = { issue -> handleSmartIssueAction(issue) },
                         onBackClick = { navigateBack() }
                     )
+                }
                 }
 
                 if (showExitConfirmDialog) {

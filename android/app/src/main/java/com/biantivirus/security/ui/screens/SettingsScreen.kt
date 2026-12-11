@@ -3,8 +3,10 @@ package com.biantivirus.security.ui.screens
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -29,10 +31,14 @@ fun SettingsScreen(
     onBackClick: () -> Unit,
     permissionItems: List<PermissionAuditItem> = emptyList(),
     onRequestPermissionClick: (String) -> Unit = {},
-    onOpenSystemSettingsClick: () -> Unit = {}
+    onOpenSystemSettingsClick: () -> Unit = {},
+    onAppearanceChanged: (String, String, Boolean) -> Unit = { _, _, _ -> }
 ) {
     var heuristicEnabled by remember { mutableStateOf(prefs.isHeuristicEnabled) }
     var autoQuarantine by remember { mutableStateOf(prefs.isAutoQuarantine) }
+    var selectedTheme by remember { mutableStateOf(prefs.getUiTheme()) }
+    var selectedAccent by remember { mutableStateOf(prefs.getUiAccent()) }
+    var animationsEnabled by remember { mutableStateOf(prefs.isAnimationsEnabled()) }
     val scrollState = rememberScrollState()
 
     Box(
@@ -117,6 +123,145 @@ fun SettingsScreen(
                             },
                             colors = SwitchDefaults.colors(checkedThumbColor = GoldAccent, checkedTrackColor = BgCardHover)
                         )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(24.dp))
+
+            Text(
+                text = "APPEARANCE & STYLING",
+                color = TextSecondary,
+                fontSize = 12.sp,
+                style = MaterialTheme.typography.labelMedium
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(BgCard)
+                    .border(1.dp, BorderSubtle, RoundedCornerShape(12.dp))
+                    .padding(16.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("Theme Preset", color = TextPrimary, fontSize = 14.sp)
+                    val themeOptions = listOf(
+                        PreferencesManager.THEME_CLASSIC_BLACK_GOLD to "Classic Black & Gold",
+                        PreferencesManager.THEME_MIDNIGHT_DARK to "Midnight Dark",
+                        PreferencesManager.THEME_CLEAN_LIGHT to "Clean Light"
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        themeOptions.forEach { (key, label) ->
+                            val isSelected = selectedTheme == key
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (isSelected) BgCardHover else BgDarkest.copy(alpha = 0.4f))
+                                    .border(
+                                        width = if (isSelected) 1.5.dp else 1.dp,
+                                        color = if (isSelected) GoldAccent else BorderSubtle,
+                                        shape = RoundedCornerShape(8.dp)
+                                    )
+                                    .clickable {
+                                        selectedTheme = key
+                                        prefs.setUiTheme(key)
+                                        onAppearanceChanged(selectedTheme, selectedAccent, animationsEnabled)
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(label, color = TextPrimary, fontSize = 13.sp)
+                                if (isSelected) {
+                                    Text("ACTIVE", color = GoldAccent, fontSize = 11.sp)
+                                }
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(color = BorderSubtle)
+
+                    Text("Accent Color", color = TextPrimary, fontSize = 14.sp)
+                    val accentOptions = listOf(
+                        Triple(PreferencesManager.ACCENT_GOLD, "Gold", androidx.compose.ui.graphics.Color(0xFFD4AF37)),
+                        Triple(PreferencesManager.ACCENT_BLUE, "Blue", androidx.compose.ui.graphics.Color(0xFF3B82F6)),
+                        Triple(PreferencesManager.ACCENT_PURPLE, "Purple", androidx.compose.ui.graphics.Color(0xFF8B5CF6)),
+                        Triple(PreferencesManager.ACCENT_GREEN, "Green", androidx.compose.ui.graphics.Color(0xFF10B981))
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        accentOptions.forEach { (key, label, swatch) ->
+                            val isSelected = selectedAccent == key
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (isSelected) BgCardHover else BgDarkest.copy(alpha = 0.4f))
+                                    .border(
+                                        width = if (isSelected) 1.5.dp else 1.dp,
+                                        color = if (isSelected) swatch else BorderSubtle,
+                                        shape = RoundedCornerShape(8.dp)
+                                    )
+                                    .clickable {
+                                        selectedAccent = key
+                                        prefs.setUiAccent(key)
+                                        onAppearanceChanged(selectedTheme, selectedAccent, animationsEnabled)
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(10.dp)
+                                        .clip(CircleShape)
+                                        .background(swatch)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(label, color = TextPrimary, fontSize = 11.sp)
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(color = BorderSubtle)
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Smooth UI Effects", color = TextPrimary, fontSize = 14.sp)
+                            Text("Turn off for faster transitions on low-end devices", color = TextSecondary, fontSize = 11.sp)
+                        }
+                        Switch(
+                            checked = animationsEnabled,
+                            onCheckedChange = {
+                                animationsEnabled = it
+                                prefs.setAnimationsEnabled(it)
+                                onAppearanceChanged(selectedTheme, selectedAccent, animationsEnabled)
+                            },
+                            colors = SwitchDefaults.colors(checkedThumbColor = GoldAccent, checkedTrackColor = BgCardHover)
+                        )
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            prefs.resetAppearanceToDefault()
+                            selectedTheme = prefs.getUiTheme()
+                            selectedAccent = prefs.getUiAccent()
+                            animationsEnabled = prefs.isAnimationsEnabled()
+                            onAppearanceChanged(selectedTheme, selectedAccent, animationsEnabled)
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Reset to Default", color = GoldAccent, fontSize = 12.sp)
                     }
                 }
             }

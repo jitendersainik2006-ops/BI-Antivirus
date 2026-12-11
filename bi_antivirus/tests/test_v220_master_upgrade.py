@@ -25,8 +25,8 @@ class TestV220MasterUpgrade(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.tmp_dir, ignore_errors=True)
 
-    def test_version_is_2_3_0(self):
-        self.assertEqual(APP_VERSION, "2.3.0")
+    def test_version_is_2_4_0(self):
+        self.assertEqual(APP_VERSION, "2.4.0")
 
     def test_duplicate_quarantine_prevention(self):
         sample = self.tmp_dir / "dup_threat.ps1"

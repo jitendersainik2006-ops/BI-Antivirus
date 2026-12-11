@@ -223,12 +223,12 @@ class TestUIUXImprovements(unittest.TestCase):
         self.assertIn("ACTIVE", view.rt_status_lbl.cget("text"))
 
     def test_08_settings_view_notebook_tabs(self):
-        """Verify SettingsView organizes options into General, Exclusions, Updates, and Advanced tabs."""
+        """Verify SettingsView organizes options into General, Appearance, Exclusions, Updates, and Advanced tabs."""
         view = SettingsView(self.root, engine=self.engine, on_navigate=lambda t: None)
 
         self.assertTrue(hasattr(view, "notebook"))
         tab_names = [view.notebook.tab(i, "text") for i in range(view.notebook.index("end"))]
-        self.assertEqual(len(tab_names), 4)
+        self.assertEqual(len(tab_names), 5)
 
         # Tab 1: General
         self.assertTrue(hasattr(view, "var_heuristics"))

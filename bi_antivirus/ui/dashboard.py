@@ -18,6 +18,8 @@ from bi_antivirus.config import (
     APP_VERSION,
     ENGINE_VERSION,
     PROJECT_ROOT,
+    load_settings,
+    apply_theme_config,
 )
 from bi_antivirus.core.engine import AntivirusEngine
 from bi_antivirus.core.privilege_manager import is_user_admin
@@ -45,6 +47,10 @@ class AntivirusDashboard(tk.Tk):
         super().__init__()
         self.engine = engine or AntivirusEngine()
         self.engine.initialize()
+
+        # Apply saved theme & accent before building widgets
+        _cfg = load_settings()
+        apply_theme_config(_cfg.get("ui_theme", "classic_black_gold"), _cfg.get("ui_accent", "gold"))
 
         # Window Setup
         self.title(f"{APP_NAME} - {APP_SUBTITLE} [{APP_VERSION}]")
@@ -288,6 +294,21 @@ class AntivirusDashboard(tk.Tk):
         # Trigger data refresh on the active view
         if hasattr(target_view, "refresh_data"):
             target_view.refresh_data()
+
+    def refresh_theme(self) -> None:
+        """Apply updated theme preset & accent color immediately across the UI."""
+        cfg = load_settings()
+        apply_theme_config(cfg.get("ui_theme", "classic_black_gold"), cfg.get("ui_accent", "gold"))
+        self.configure(bg=THEME["bg_darkest"])
+        apply_theme(self)
+        active_key = self.current_view_key
+        if hasattr(self, "sidebar") and self.sidebar.winfo_exists():
+            self.sidebar.destroy()
+        if hasattr(self, "main_area") and self.main_area.winfo_exists():
+            self.main_area.destroy()
+        self.nav_buttons = {}
+        self._build_layout()
+        self.show_view(active_key)
 
     def launch_quick_scan(self) -> None:
         """Trigger Quick Scan and switch to Scan Center view."""

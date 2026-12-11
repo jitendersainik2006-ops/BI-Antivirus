@@ -12,6 +12,8 @@ from typing import Optional, Callable
 
 from bi_antivirus.config import (
     THEME,
+    THEME_PRESETS,
+    ACCENT_PRESETS,
     load_settings,
     save_settings,
     PROJECT_ROOT,
@@ -79,6 +81,105 @@ class SettingsView(tk.Frame):
         self.tab_advanced = tk.Frame(self.notebook, bg=THEME["bg_darkest"], padx=16, pady=16)
         self.notebook.add(self.tab_advanced, text="  🔧 Advanced & Enterprise  ")
         self._build_advanced_tab(self.tab_advanced)
+
+        # 5. Tab 5: Appearance & Styling
+        self.tab_appearance = tk.Frame(self.notebook, bg=THEME["bg_darkest"], padx=16, pady=16)
+        self.notebook.add(self.tab_appearance, text="  🎨 Appearance  ")
+        self._build_appearance_tab(self.tab_appearance)
+
+    def _build_appearance_tab(self, parent: tk.Frame) -> None:
+        cfg = load_settings()
+        card = tk.Frame(parent, bg=THEME["bg_panel"], padx=20, pady=18)
+        card.pack(fill="both", expand=True)
+        card.configure(highlightbackground=THEME["border"], highlightthickness=1)
+
+        tk.Label(
+            card,
+            text="APPEARANCE, THEME & UI EFFECTS",
+            bg=THEME["bg_panel"],
+            fg=THEME["accent_primary"],
+            font=(THEME["font_family"], 12, "bold"),
+            anchor="w",
+        ).pack(fill="x", pady=(0, 8))
+
+        self.var_ui_theme = tk.StringVar(value=cfg.get("ui_theme", "classic_black_gold"))
+        self.var_ui_accent = tk.StringVar(value=cfg.get("ui_accent", "gold"))
+        self.var_ui_anim = tk.BooleanVar(value=bool(cfg.get("ui_animations_enabled", True)))
+
+        # Theme Presets
+        tk.Label(card, text="Theme Preset:", bg=THEME["bg_panel"], fg=THEME["text_primary"], font=(THEME["font_family"], 10, "bold"), anchor="w").pack(fill="x", pady=(6, 4))
+        theme_row = tk.Frame(card, bg=THEME["bg_panel"])
+        theme_row.pack(fill="x", pady=(0, 10))
+        for t_key, t_val in THEME_PRESETS.items():
+            tk.Radiobutton(
+                theme_row,
+                text=t_val["label"],
+                variable=self.var_ui_theme,
+                value=t_key,
+                bg=THEME["bg_panel"],
+                fg=THEME["text_primary"],
+                selectcolor=THEME["bg_input"],
+                activebackground=THEME["bg_panel"],
+                activeforeground=THEME["accent_primary"],
+                font=(THEME["font_family"], 9, "bold"),
+                command=self._on_apply_appearance,
+            ).pack(side="left", padx=(0, 18))
+
+        # Accent Colors
+        tk.Label(card, text="Accent Color:", bg=THEME["bg_panel"], fg=THEME["text_primary"], font=(THEME["font_family"], 10, "bold"), anchor="w").pack(fill="x", pady=(6, 4))
+        acc_row = tk.Frame(card, bg=THEME["bg_panel"])
+        acc_row.pack(fill="x", pady=(0, 10))
+        for a_key, a_val in ACCENT_PRESETS.items():
+            tk.Radiobutton(
+                acc_row,
+                text=a_val["label"],
+                variable=self.var_ui_accent,
+                value=a_key,
+                bg=THEME["bg_panel"],
+                fg=a_val["accent_primary"],
+                selectcolor=THEME["bg_input"],
+                activebackground=THEME["bg_panel"],
+                activeforeground=a_val["accent_primary"],
+                font=(THEME["font_family"], 9, "bold"),
+                command=self._on_apply_appearance,
+            ).pack(side="left", padx=(0, 18))
+
+        # Smooth UI Effects Toggle
+        tk.Checkbutton(
+            card,
+            text="Enable Smooth UI Transitions & Animations (turn OFF for low-end PCs)",
+            variable=self.var_ui_anim,
+            bg=THEME["bg_panel"],
+            fg=THEME["text_primary"],
+            selectcolor=THEME["bg_input"],
+            activebackground=THEME["bg_panel"],
+            activeforeground=THEME["text_primary"],
+            font=(THEME["font_family"], 9, "bold"),
+            command=self._on_apply_appearance,
+        ).pack(anchor="w", pady=(8, 14))
+
+        ttk.Button(
+            card,
+            text="Reset to Default (Black & Gold)",
+            style="Secondary.TButton",
+            command=self._on_reset_appearance,
+        ).pack(anchor="w")
+
+    def _on_apply_appearance(self) -> None:
+        cfg = load_settings()
+        cfg["ui_theme"] = self.var_ui_theme.get()
+        cfg["ui_accent"] = self.var_ui_accent.get()
+        cfg["ui_animations_enabled"] = bool(self.var_ui_anim.get())
+        save_settings(cfg)
+        top = self.winfo_toplevel()
+        if hasattr(top, "refresh_theme"):
+            top.refresh_theme()
+
+    def _on_reset_appearance(self) -> None:
+        self.var_ui_theme.set("classic_black_gold")
+        self.var_ui_accent.set("gold")
+        self.var_ui_anim.set(True)
+        self._on_apply_appearance()
 
     def _build_general_tab(self, parent: tk.Frame) -> None:
         grid_frame = tk.Frame(parent, bg=THEME["bg_darkest"])

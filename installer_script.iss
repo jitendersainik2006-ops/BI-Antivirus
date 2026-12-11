@@ -3,7 +3,7 @@
 ; Black Intel Cyber Defense Platform
 
 #define MyAppName "BI Antivirus Enterprise"
-#define MyAppVersion "2.3.0"
+#define MyAppVersion "2.4.0"
 #define MyAppPublisher "Black Intel Cyber Defense Platform"
 #define MyAppURL "https://github.com/jitendersainik2006-ops/BI-Antivirus"
 #define MyAppExeName "Launch_BIAntivirus.vbs"
@@ -22,7 +22,7 @@ DefaultDirName={autopf}\Black Intel\BI Antivirus
 DefaultGroupName={#MyAppName}
 AllowNoIcons=yes
 OutputDir={#SourceDir}\build\staging_installer
-OutputBaseFilename=BI_Antivirus_Windows_v2.3.0_Setup
+OutputBaseFilename=BI_Antivirus_Windows_v2.4.0_Setup
 SetupIconFile={#SourceDir}\bi_antivirus\resources\bi_antivirus.ico
 Compression=lzma2/max
 SolidCompression=yes
@@ -36,12 +36,12 @@ DisableFinishedPage=no
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
 UninstallDisplayIcon={app}\bi_antivirus.ico
-VersionInfoVersion=2.3.0.0
+VersionInfoVersion=2.4.0.0
 VersionInfoCompany={#MyAppPublisher}
 VersionInfoDescription=BI Antivirus Enterprise Endpoint Protection
 VersionInfoCopyright=Copyright (C) 2026 Black Intel Cyber Defense
 VersionInfoProductName={#MyAppName}
-VersionInfoProductVersion=2.3.0
+VersionInfoProductVersion=2.4.0
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"

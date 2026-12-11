@@ -14,6 +14,18 @@ class PreferencesManager(context: Context) {
         private const val KEY_ENTROPY_THRESHOLD = "entropy_threshold"
         private const val KEY_AUTO_QUARANTINE = "auto_quarantine"
         private const val KEY_NOTIFY_THREATS_ONLY = "notify_threats_only"
+        private const val KEY_UI_THEME = "ui_theme"
+        private const val KEY_UI_ACCENT = "ui_accent"
+        private const val KEY_UI_ANIMATIONS_ENABLED = "ui_animations_enabled"
+
+        const val THEME_CLASSIC_BLACK_GOLD = "classic_black_gold"
+        const val THEME_MIDNIGHT_DARK = "midnight_dark"
+        const val THEME_CLEAN_LIGHT = "clean_light"
+
+        const val ACCENT_GOLD = "gold"
+        const val ACCENT_BLUE = "blue"
+        const val ACCENT_PURPLE = "purple"
+        const val ACCENT_GREEN = "green"
     }
 
     var isFirstRunCompleted: Boolean
@@ -35,4 +47,38 @@ class PreferencesManager(context: Context) {
     var notifyThreatsOnly: Boolean
         get() = prefs.getBoolean(KEY_NOTIFY_THREATS_ONLY, false)
         set(value) = prefs.edit().putBoolean(KEY_NOTIFY_THREATS_ONLY, value).apply()
+
+    fun getUiTheme(): String = prefs.getString(KEY_UI_THEME, THEME_CLASSIC_BLACK_GOLD) ?: THEME_CLASSIC_BLACK_GOLD
+
+    fun setUiTheme(themeKey: String) {
+        val normalized = when (themeKey) {
+            THEME_CLASSIC_BLACK_GOLD, THEME_MIDNIGHT_DARK, THEME_CLEAN_LIGHT -> themeKey
+            else -> THEME_CLASSIC_BLACK_GOLD
+        }
+        prefs.edit().putString(KEY_UI_THEME, normalized).apply()
+    }
+
+    fun getUiAccent(): String = prefs.getString(KEY_UI_ACCENT, ACCENT_GOLD) ?: ACCENT_GOLD
+
+    fun setUiAccent(accentKey: String) {
+        val normalized = when (accentKey) {
+            ACCENT_GOLD, ACCENT_BLUE, ACCENT_PURPLE, ACCENT_GREEN -> accentKey
+            else -> ACCENT_GOLD
+        }
+        prefs.edit().putString(KEY_UI_ACCENT, normalized).apply()
+    }
+
+    fun isAnimationsEnabled(): Boolean = prefs.getBoolean(KEY_UI_ANIMATIONS_ENABLED, true)
+
+    fun setAnimationsEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_UI_ANIMATIONS_ENABLED, enabled).apply()
+    }
+
+    fun resetAppearanceToDefault() {
+        prefs.edit()
+            .putString(KEY_UI_THEME, THEME_CLASSIC_BLACK_GOLD)
+            .putString(KEY_UI_ACCENT, ACCENT_GOLD)
+            .putBoolean(KEY_UI_ANIMATIONS_ENABLED, true)
+            .apply()
+    }
 }

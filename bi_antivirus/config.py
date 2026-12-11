@@ -48,7 +48,7 @@ for _directory in (DATA_DIR, LOGS_DIR, QUARANTINE_DIR, QUARANTINE_VAULT_DIR, REP
 # Application Meta
 APP_NAME = "BI Antivirus"
 APP_SUBTITLE = "Black Intel Cyber Defense Platform"
-APP_VERSION = "2.3.0"
+APP_VERSION = "2.4.0"
 ENGINE_VERSION = "2026.11-RELEASE"
 SIGNATURE_DB_VERSION = "2026.11.02.1"
 
@@ -123,9 +123,118 @@ THEME = {
     "font_mono": "Consolas",
 }
 
+THEME_PRESETS = {
+    "classic_black_gold": {
+        "label": "Classic Black & Gold",
+        "bg_darkest": "#0a0a0c",
+        "bg_dark": "#121318",
+        "bg_panel": "#181a22",
+        "bg_card": "#181a22",
+        "bg_panel_hover": "#222530",
+        "bg_input": "#0f1015",
+        "border": "#272a36",
+        "text_primary": "#ffffff",
+        "text_secondary": "#9ca3af",
+        "text_muted": "#6b7280",
+    },
+    "midnight_dark": {
+        "label": "Midnight Dark",
+        "bg_darkest": "#070b14",
+        "bg_dark": "#0b1120",
+        "bg_panel": "#111a2e",
+        "bg_card": "#111a2e",
+        "bg_panel_hover": "#1a2642",
+        "bg_input": "#0a0f1c",
+        "border": "#1e293b",
+        "text_primary": "#f1f5f9",
+        "text_secondary": "#94a3b8",
+        "text_muted": "#64748b",
+    },
+    "clean_light": {
+        "label": "Clean Light",
+        "bg_darkest": "#f3f4f6",
+        "bg_dark": "#e5e7eb",
+        "bg_panel": "#ffffff",
+        "bg_card": "#ffffff",
+        "bg_panel_hover": "#f9fafb",
+        "bg_input": "#f9fafb",
+        "border": "#d1d5db",
+        "text_primary": "#111827",
+        "text_secondary": "#4b5563",
+        "text_muted": "#6b7280",
+    },
+}
+
+ACCENT_PRESETS = {
+    "gold": {
+        "label": "Gold",
+        "accent_primary": "#d4af37",
+        "accent_secondary": "#aa8c2c",
+        "accent_hover": "#f3cf65",
+        "accent_gold": "#d4af37",
+        "accent_gold_muted": "#8c701e",
+        "border_highlight": "#d4af37",
+        "border_gold": "#c5a059",
+        "text_gold": "#d4af37",
+        "status_info": "#d4af37",
+    },
+    "blue": {
+        "label": "Blue",
+        "accent_primary": "#3b82f6",
+        "accent_secondary": "#2563eb",
+        "accent_hover": "#60a5fa",
+        "accent_gold": "#3b82f6",
+        "accent_gold_muted": "#1d4ed8",
+        "border_highlight": "#3b82f6",
+        "border_gold": "#3b82f6",
+        "text_gold": "#3b82f6",
+        "status_info": "#3b82f6",
+    },
+    "purple": {
+        "label": "Purple",
+        "accent_primary": "#8b5cf6",
+        "accent_secondary": "#7c3aed",
+        "accent_hover": "#a78bfa",
+        "accent_gold": "#8b5cf6",
+        "accent_gold_muted": "#6d28d9",
+        "border_highlight": "#8b5cf6",
+        "border_gold": "#8b5cf6",
+        "text_gold": "#8b5cf6",
+        "status_info": "#8b5cf6",
+    },
+    "green": {
+        "label": "Green",
+        "accent_primary": "#10b981",
+        "accent_secondary": "#059669",
+        "accent_hover": "#34d399",
+        "accent_gold": "#10b981",
+        "accent_gold_muted": "#047857",
+        "border_highlight": "#10b981",
+        "border_gold": "#10b981",
+        "text_gold": "#10b981",
+        "status_info": "#10b981",
+    },
+}
+
+
+def apply_theme_config(theme_key: str = "classic_black_gold", accent_key: str = "gold") -> dict:
+    """Apply theme preset and accent color in-place to THEME dictionary."""
+    t = THEME_PRESETS.get(theme_key, THEME_PRESETS["classic_black_gold"])
+    a = ACCENT_PRESETS.get(accent_key, ACCENT_PRESETS["gold"])
+    for k, v in t.items():
+        if k != "label":
+            THEME[k] = v
+    for k, v in a.items():
+        if k != "label":
+            THEME[k] = v
+    return THEME
+
 # Default System Configuration
 DEFAULT_SETTINGS = {
     "edition": "FREE",
+    "ui_theme": "classic_black_gold",
+    "ui_accent": "gold",
+    "ui_animations_enabled": True,
     "max_free_scans_per_day": 5,
     "realtime_protection_enabled": True,
     "web_protection_enabled": True,
