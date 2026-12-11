@@ -23,6 +23,14 @@ enum class AppClassification {
     MALICIOUS
 }
 
+enum class AppProvenance(val label: String) {
+    PLAY_STORE("Google Play Store"),
+    RECOGNIZED_STORE("Recognized App Store"),
+    SYSTEM_PRELOAD("System / Preinstalled"),
+    SIDELOADED("Sideloaded / Package Installer"),
+    UNKNOWN("Unknown Install Source")
+}
+
 data class InstalledAppThreat(
     val packageName: String,
     val appName: String,
@@ -44,7 +52,13 @@ data class InstalledAppThreat(
     val signingCertSha256: String = "",
     val classification: AppClassification = AppClassification.UNKNOWN,
     val evidence: List<String> = emptyList(),
-    val recommendedAction: String = "No action required."
+    val recommendedAction: String = "No action required.",
+    val provenance: AppProvenance = AppProvenance.UNKNOWN,
+    val signingHistoryCount: Int = 0,
+    val inspectedComponents: List<String> = emptyList(),
+    val uninspectedNotes: String? = null,
+    val suspiciousComponent: String? = null,
+    val confidenceMeaning: String = ""
 )
 
 data class AppScanProgress(
@@ -59,7 +73,8 @@ data class AppScanProgress(
 class AppScannerEngine(
     private val context: Context? = null,
     private val signatureDb: SignatureDatabase,
-    private val historyDb: ScanHistoryDatabase? = null
+    private val historyDb: ScanHistoryDatabase? = null,
+    private val installerLookup: ((String) -> String?)? = null
 ) {
 
     private val DANGEROUS_PERMISSIONS = setOf(
@@ -226,6 +241,7 @@ class AppScannerEngine(
                 sha256 = sha256,
                 md5 = md5,
                 verdict = ScanVerdict.THREAT_DETECTED,
+                classification = AppClassification.MALICIOUS,
                 threatName = sigMatch.name,
                 threatFamily = sigMatch.family,
                 severity = sigMatch.severity,
@@ -238,7 +254,13 @@ class AppScannerEngine(
             return threat
         }
 
-        // 2. Permission Profiling & Anomaly Detection
+        // 2. Application Provenance, Permissions & Multi-Indicator Behavioral Profiling
+        val installerPkg = getInstallerPackage(pkg.packageName)
+        val provenance = classifyProvenance(installerPkg, isSystem)
+        val isTrustedStoreOrSystem = provenance == AppProvenance.PLAY_STORE ||
+            provenance == AppProvenance.RECOGNIZED_STORE ||
+            provenance == AppProvenance.SYSTEM_PRELOAD
+
         val requested = pkg.requestedPermissions?.toList() ?: emptyList()
         val suspiciousPerms = requested.filter { it in DANGEROUS_PERMISSIONS }
 
@@ -249,78 +271,80 @@ class AppScannerEngine(
         val hasInstallPackages = "android.permission.REQUEST_INSTALL_PACKAGES" in requested
 
         val matchedRules = mutableListOf<String>()
+        val inspectedComponents = mutableListOf<String>()
+        var uninspectedNotes: String? = if (!apkFile.exists() || !apkFile.canRead()) {
+            "Base APK is unreadable under current Android sandbox permissions; only package metadata was inspected."
+        } else {
+            null
+        }
+        inspectedComponents.add("Manifest & Permissions (${requested.size} declared)")
+
         var verdict = ScanVerdict.CLEAN
         var threatName: String? = null
         var threatFamily: String? = null
         var severity = ThreatSeverity.NONE
-        var confidence = 5
-        var reason = "No known malicious signatures or hazardous permission abuse combinations detected."
+        var confidence = 0
+        var suspiciousComponent: String? = null
+        var reason = "No known malware signatures or multi-indicator malicious behaviors detected."
 
-        // Heuristic Banking Trojan Pattern: Accessibility + Overlay + SMS
-        if (hasAccessibility && (hasOverlay || hasSms)) {
-            verdict = ScanVerdict.THREAT_DETECTED
-            threatName = "Trojan.AndroidOS.Banker.Heur"
-            threatFamily = "BankingTrojan"
-            severity = ThreatSeverity.CRITICAL
-            confidence = 85
-            matchedRules.add("HEUR:BANKING_TROJAN_PROFILE (Accessibility + Overlay/SMS intercept)")
-            reason = "Application requests Accessibility Service (BIND_ACCESSIBILITY_SERVICE) combined with SYSTEM_ALERT_WINDOW or SMS access. This behavior is strongly characteristic of overlay banking trojans and credential harvesting."
-        } else if (hasOverlay && hasInstallPackages && !isSystem) {
-            verdict = ScanVerdict.SUSPICIOUS
-            threatName = "Dropper.AndroidOS.Generic"
-            threatFamily = "Dropper"
-            severity = ThreatSeverity.HIGH
-            confidence = 70
-            matchedRules.add("HEUR:DROPPER_PROFILE (Overlay + RequestInstallPackages)")
-            reason = "Application requests permission to overlay system windows and trigger APK installations, matching known dropper/loader staging patterns."
-        } else if (hasDeviceAdmin && hasSms && !isSystem) {
-            verdict = ScanVerdict.SUSPICIOUS
-            threatName = "Spyware.AndroidOS.SmsStealer"
-            threatFamily = "Spyware"
-            severity = ThreatSeverity.HIGH
-            confidence = 75
-            matchedRules.add("HEUR:SMS_STEALER_PROFILE (DeviceAdmin + SMS Access)")
-            reason = "Application requests Device Administrator privileges alongside SMS interception capabilities, characteristic of persistent SMS spyware."
-        } else if (suspiciousPerms.size >= 5 && !isSystem) {
-            verdict = ScanVerdict.SUSPICIOUS
-            threatName = "Heuristic.HighRiskPermissions"
-            threatFamily = "PrivilegeAbuse"
-            severity = ThreatSeverity.MEDIUM
-            confidence = 45
-            matchedRules.add("HEUR:EXCESSIVE_DANGEROUS_PERMISSIONS (${suspiciousPerms.size} high-risk)")
-            reason = "Application requests ${suspiciousPerms.size} high-risk permissions without matching a specific known malware family. User review recommended before granting runtime privileges."
+        // Sideloaded / Unverified-Source Multi-Permission Abuse Profiles
+        // Play Store, Recognized Store, and System apps are NOT flagged by permissions alone.
+        if (!isTrustedStoreOrSystem) {
+            if (hasAccessibility && (hasOverlay || hasSms)) {
+                verdict = ScanVerdict.THREAT_DETECTED
+                threatName = "Trojan.AndroidOS.Banker.Heur"
+                threatFamily = "BankingTrojan"
+                severity = ThreatSeverity.CRITICAL
+                confidence = 85
+                suspiciousComponent = "AndroidManifest.xml (Accessibility + Overlay/SMS)"
+                matchedRules.add("HEUR:BANKING_TROJAN_PROFILE (Accessibility + Overlay/SMS intercept)")
+                reason = "Unverified-source application requests Accessibility Service combined with Overlay or SMS access, matching overlay banking trojan profiles."
+            } else if (hasOverlay && hasInstallPackages) {
+                verdict = ScanVerdict.SUSPICIOUS
+                threatName = "Dropper.AndroidOS.Generic"
+                threatFamily = "Dropper"
+                severity = ThreatSeverity.HIGH
+                confidence = 70
+                suspiciousComponent = "AndroidManifest.xml (Overlay + RequestInstallPackages)"
+                matchedRules.add("HEUR:DROPPER_PROFILE (Overlay + RequestInstallPackages)")
+                reason = "Unverified-source application requests permission to overlay system windows and trigger APK installations, matching dropper staging patterns."
+            } else if (hasDeviceAdmin && hasSms) {
+                verdict = ScanVerdict.SUSPICIOUS
+                threatName = "Spyware.AndroidOS.SmsStealer"
+                threatFamily = "Spyware"
+                severity = ThreatSeverity.HIGH
+                confidence = 75
+                suspiciousComponent = "AndroidManifest.xml (DeviceAdmin + SMS)"
+                matchedRules.add("HEUR:SMS_STEALER_PROFILE (DeviceAdmin + SMS Access)")
+                reason = "Unverified-source application requests Device Administrator privileges alongside SMS interception capabilities."
+            }
         }
 
-        // 3. App Update Security Checks (Installer Source, Debuggable Flag, Target SDK)
+        // 3. App Update Security Checks (Debuggable Flag, Target SDK, Provenance)
         val isDebuggable = (appInfo?.flags?.and(ApplicationInfo.FLAG_DEBUGGABLE) ?: 0) != 0
         val targetSdk = appInfo?.targetSdkVersion ?: 34
-        val installerPkg = getInstallerPackage(pkg.packageName)
 
-        if (!isSystem && isDebuggable) {
+        if (!isSystem && isDebuggable && !isTrustedStoreOrSystem) {
             matchedRules.add("UPDATE_SEC:DEBUGGABLE_APK")
-            if (verdict == ScanVerdict.CLEAN) {
-                verdict = ScanVerdict.SUSPICIOUS
-                threatName = "Security.DebuggableBuild"
-                threatFamily = "UpdateIntegrity"
-                severity = ThreatSeverity.MEDIUM
-                confidence = 55
-                reason = "Application is built with FLAG_DEBUGGABLE enabled, which weakens runtime isolation and update integrity."
-            }
+            verdict = ScanVerdict.SUSPICIOUS
+            threatName = "Security.DebuggableBuild"
+            threatFamily = "UpdateIntegrity"
+            severity = ThreatSeverity.MEDIUM
+            confidence = 60
+            suspiciousComponent = "AndroidManifest.xml (FLAG_DEBUGGABLE)"
+            reason = "Sideloaded application has FLAG_DEBUGGABLE enabled, which weakens runtime isolation."
         }
         if (!isSystem && targetSdk in 1..27) {
             matchedRules.add("UPDATE_SEC:OUTDATED_TARGET_SDK ($targetSdk)")
-            if (verdict == ScanVerdict.CLEAN) {
-                reason = "$reason Note: targets older Android SDK $targetSdk."
-            }
-        }
-        if (!isSystem && installerPkg == null && context != null) {
-            matchedRules.add("UPDATE_SEC:UNKNOWN_INSTALL_SOURCE")
         }
 
-        // 4. Signing Certificate Identity & Repackaging / Clone Check
+        // 4. Signing Certificate Identity, History & Repackaging Check
         val certSha256 = extractSigningCertSha256(pkg)
+        val certHistoryCount = extractSigningHistoryCount(pkg)
+        inspectedComponents.add("Signing Certificate (${if (certSha256.isNotEmpty()) certSha256.take(12) + "..." else "Unavailable"})")
         val trustedExpected = TRUSTED_OFFICIAL_SIGNERS[pkg.packageName]
         val evidence = mutableListOf<String>()
+        evidence.add("PROVENANCE:${provenance.label}")
         evidence.addAll(matchedRules)
 
         var classification = when (verdict) {
@@ -337,6 +361,7 @@ class AppScannerEngine(
                 threatFamily = "RepackagedApp"
                 severity = ThreatSeverity.CRITICAL
                 confidence = 95
+                suspiciousComponent = "APK Signing Certificate"
                 val cloneRule = "SIG:REPACKAGED_CLONE_CERT_MISMATCH"
                 matchedRules.add(cloneRule)
                 evidence.add(cloneRule)
@@ -346,15 +371,36 @@ class AppScannerEngine(
                 confidence = 95
                 evidence.add("CERT:OFFICIAL_PUBLISHER_VERIFIED")
             }
-        } else if (isSystem && verdict == ScanVerdict.CLEAN) {
+        } else if (isTrustedStoreOrSystem && certSha256.isNotEmpty() && verdict == ScanVerdict.CLEAN) {
             classification = AppClassification.VERIFIED
-            evidence.add("SYSTEM_SIGNED_PACKAGE")
+            confidence = 85
+            evidence.add(if (isSystem) "SYSTEM_SIGNED_PACKAGE" else "STORE_PROVENANCE_VERIFIED:${provenance.name}")
         }
 
-        // 5. Static APK Archive Inspection (embedded payloads in assets/, X.509 cert & DEX bytecode)
+        // 5. Multi-Layer Static APK, Split APK, Native Libs, X.509 Cert & Multi-DEX Analysis
+        val splitDirs = appInfo?.splitSourceDirs?.toList().orEmpty()
+        var accessibleSplits = 0
+        var unreadableSplits = 0
+        for (sp in splitDirs) {
+            val sf = File(sp)
+            if (sf.exists() && sf.canRead()) accessibleSplits++ else unreadableSplits++
+        }
+        if (splitDirs.isNotEmpty()) {
+            inspectedComponents.add("Split APKs ($accessibleSplits/${splitDirs.size} accessible)")
+            if (unreadableSplits > 0 && uninspectedNotes == null) {
+                uninspectedNotes = "$unreadableSplits split APK(s) could not be read under sandbox permissions."
+            }
+        }
+
         if (apkFile.exists() && apkFile.canRead()) {
+            inspectedComponents.add("Base APK Archive")
+            val nativeLibCount = countNativeLibraries(apkFile)
+            if (nativeLibCount > 0) {
+                inspectedComponents.add("Native Libraries ($nativeLibCount .so entries)")
+            }
+
             val certAudit = CertificateInspector.inspectApkSigningBlock(apkFile)
-            if (certAudit.parsed && certAudit.findings.isNotEmpty() && !isSystem) {
+            if (certAudit.parsed && certAudit.findings.isNotEmpty() && !isTrustedStoreOrSystem) {
                 matchedRules.addAll(certAudit.findings)
                 evidence.add("X509_SUBJECT:${certAudit.subjectDn}")
                 if (certAudit.isDebugCert && verdict == ScanVerdict.CLEAN) {
@@ -363,14 +409,62 @@ class AppScannerEngine(
                     threatName = "Security.DebugSignedApplication"
                     threatFamily = "CertificateAnomaly"
                     severity = ThreatSeverity.MEDIUM
-                    confidence = 65
-                    reason = "Application is signed with an Android Debug certificate (${certAudit.subjectDn}), unsuitable for production release."
+                    confidence = 70
+                    suspiciousComponent = "X.509 Signing Block"
+                    reason = "Non-store application is signed with an Android Debug certificate (${certAudit.subjectDn}), unsuitable for production release."
                 }
             }
 
             val embeddedPayloads = inspectApkEmbeddedPayloads(apkFile)
-            if (embeddedPayloads.isNotEmpty()) {
-                matchedRules.add("STATIC:EMBEDDED_APK_OR_DEX_IN_ASSETS (${embeddedPayloads.joinToString()})")
+            val dexAudit = if (!isSystem) DexBytecodeAnalyzer.analyzeApkFile(apkFile) else DexAnalysisResult(dexFound = false)
+            if (dexAudit.dexFound) {
+                inspectedComponents.add("Multi-DEX (${dexAudit.dexFilesAnalyzed.size} DEX files, ${dexAudit.classCount} classes)")
+            }
+
+            // Corroborated Behavioral + DEX Rules (require multiple independent indicators; never a single API/permission)
+            val hasMaliciousDexCombo = dexAudit.dexFound && dexAudit.apiCombinations.isNotEmpty()
+            val hasHighDexRisk = dexAudit.dexFound && dexAudit.riskScore >= 60
+
+            if (hasMaliciousDexCombo && hasAccessibility && (hasOverlay || hasSms)) {
+                verdict = ScanVerdict.THREAT_DETECTED
+                classification = AppClassification.MALICIOUS
+                threatName = "Trojan.AndroidOS.Banker.MultiLayer"
+                threatFamily = "BankingTrojan"
+                severity = ThreatSeverity.CRITICAL
+                confidence = maxOf(85, dexAudit.riskScore)
+                suspiciousComponent = "DEX Bytecode + Accessibility/Overlay/SMS Permissions"
+                matchedRules.add("HEUR:CORROBORATED_BANKING_TROJAN")
+                matchedRules.addAll(dexAudit.apiCombinations)
+                evidence.addAll(dexAudit.evidence)
+                reason = "Corroborated multi-layer detection: high-risk DEX API combination (${dexAudit.apiCombinations.joinToString()}) paired with Accessibility and Overlay/SMS permissions."
+            } else if (hasMaliciousDexCombo && hasDeviceAdmin && hasSms) {
+                verdict = ScanVerdict.THREAT_DETECTED
+                classification = AppClassification.MALICIOUS
+                threatName = "Spyware.AndroidOS.SmsStealer.MultiLayer"
+                threatFamily = "Spyware"
+                severity = ThreatSeverity.CRITICAL
+                confidence = maxOf(85, dexAudit.riskScore)
+                suspiciousComponent = "DEX Bytecode + DeviceAdmin/SMS"
+                matchedRules.add("HEUR:CORROBORATED_SMS_STEALER")
+                matchedRules.addAll(dexAudit.apiCombinations)
+                evidence.addAll(dexAudit.evidence)
+                reason = "Corroborated multi-layer detection: malicious DEX combination paired with DeviceAdmin and SMS access."
+            } else if (hasMaliciousDexCombo || (hasHighDexRisk && !isTrustedStoreOrSystem)) {
+                matchedRules.addAll(dexAudit.indicators)
+                matchedRules.addAll(dexAudit.apiCombinations)
+                evidence.addAll(dexAudit.evidence)
+                if (verdict == ScanVerdict.CLEAN) {
+                    verdict = ScanVerdict.SUSPICIOUS
+                    classification = AppClassification.SUSPICIOUS
+                    threatName = "Heuristic.AndroidOS.CorroboratedDexRisk"
+                    threatFamily = "SuspiciousBytecode"
+                    severity = ThreatSeverity.HIGH
+                    confidence = dexAudit.riskScore.coerceIn(60, 90)
+                    suspiciousComponent = dexAudit.dexFilesAnalyzed.joinToString()
+                    reason = "Multi-indicator Dalvik bytecode analysis detected correlated risk patterns: ${dexAudit.evidence.take(2).joinToString("; ")}"
+                }
+            } else if (embeddedPayloads.isNotEmpty() && !isTrustedStoreOrSystem && dexAudit.riskScore >= 25) {
+                matchedRules.add("STATIC:CORROBORATED_EMBEDDED_PAYLOAD (${embeddedPayloads.joinToString()})")
                 evidence.addAll(embeddedPayloads.map { "EMBEDDED_ASSET:$it" })
                 if (verdict == ScanVerdict.CLEAN) {
                     verdict = ScanVerdict.SUSPICIOUS
@@ -379,33 +473,24 @@ class AppScannerEngine(
                     threatFamily = "Dropper"
                     severity = ThreatSeverity.HIGH
                     confidence = 75
-                    reason = "APK contains hidden executable/DEX/APK payloads inside assets/: ${embeddedPayloads.joinToString()}"
-                }
-            }
-
-            if (!isSystem) {
-                val dexAudit = DexBytecodeAnalyzer.analyzeApkFile(apkFile)
-                if (dexAudit.dexFound && dexAudit.riskScore >= 50) {
-                    matchedRules.addAll(dexAudit.indicators)
-                    evidence.addAll(dexAudit.evidence)
-                    if (verdict == ScanVerdict.CLEAN) {
-                        verdict = ScanVerdict.SUSPICIOUS
-                        classification = AppClassification.SUSPICIOUS
-                        threatName = "Heuristic.AndroidOS.DexRiskProfile"
-                        threatFamily = "SuspiciousBytecode"
-                        severity = ThreatSeverity.HIGH
-                        confidence = dexAudit.riskScore.coerceIn(50, 90)
-                        reason = "Dalvik bytecode analysis detected risky behaviors: ${dexAudit.evidence.take(2).joinToString("; ")}"
-                    }
+                    suspiciousComponent = "assets/${embeddedPayloads.first()}"
+                    reason = "Sideloaded APK contains hidden executable/DEX/APK payloads inside assets/ alongside suspicious bytecode indicators: ${embeddedPayloads.joinToString()}"
                 }
             }
         }
 
+        val confidenceMeaning = when {
+            classification == AppClassification.MALICIOUS -> "High confidence ($confidence%): Strong multi-indicator or cryptographic evidence of malware/tampering."
+            classification == AppClassification.SUSPICIOUS -> "Moderate confidence ($confidence%): Multiple independent risk indicators require manual review."
+            classification == AppClassification.VERIFIED -> "Verified ($confidence%): Publisher/store provenance and signing integrity checked with zero malicious indicators."
+            else -> "Informational: Insufficient evidence to verify publisher, and zero malicious indicators detected."
+        }
+
         val recommendedAction = when (classification) {
-            AppClassification.MALICIOUS -> "Uninstall this application immediately and avoid granting permissions."
-            AppClassification.SUSPICIOUS -> "Review permissions and verify the install source before continuing to use this app."
-            AppClassification.VERIFIED -> "Verified official package. No action required."
-            AppClassification.UNKNOWN -> "No malicious indicators found (unverified third-party signer). Keep app updated from trusted stores."
+            AppClassification.MALICIOUS -> "Uninstall this application manually via Android Settings and do not grant sensitive permissions."
+            AppClassification.SUSPICIOUS -> "Review permissions, verify the install source, or rescan manually before continuing to use this app."
+            AppClassification.VERIFIED -> "Verified package. No action required."
+            AppClassification.UNKNOWN -> "No malicious indicators found (unverified third-party signer). Keep app updated from trusted sources."
         }
 
         val result = InstalledAppThreat(
@@ -429,7 +514,13 @@ class AppScannerEngine(
             signingCertSha256 = certSha256,
             classification = classification,
             evidence = evidence,
-            recommendedAction = recommendedAction
+            recommendedAction = recommendedAction,
+            provenance = provenance,
+            signingHistoryCount = certHistoryCount,
+            inspectedComponents = inspectedComponents,
+            uninspectedNotes = uninspectedNotes,
+            suspiciousComponent = suspiciousComponent,
+            confidenceMeaning = confidenceMeaning
         )
 
         if (verdict != ScanVerdict.CLEAN) {
@@ -477,6 +568,9 @@ class AppScannerEngine(
     }
 
     private fun getInstallerPackage(packageName: String): String? {
+        if (installerLookup != null) {
+            return installerLookup.invoke(packageName)
+        }
         val pm = context?.packageManager ?: return null
         return try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -502,6 +596,77 @@ class AppScannerEngine(
             digest.joinToString("") { "%02x".format(it) }
         } catch (_: Exception) {
             ""
+        }
+    }
+
+    fun classifyProvenance(installerPkg: String?, isSystem: Boolean): AppProvenance {
+        if (isSystem) return AppProvenance.SYSTEM_PRELOAD
+        return when (installerPkg) {
+            "com.android.vending" -> AppProvenance.PLAY_STORE
+            "com.sec.android.app.samsungapps",
+            "com.amazon.venezia",
+            "com.huawei.appmarket",
+            "com.xiaomi.market",
+            "com.oppo.market",
+            "com.heytap.market",
+            "com.vivo.appstore",
+            "com.oneplus.market" -> AppProvenance.RECOGNIZED_STORE
+            "com.google.android.packageinstaller",
+            "com.android.packageinstaller",
+            "com.android.shell" -> AppProvenance.SIDELOADED
+            null -> AppProvenance.UNKNOWN
+            else -> AppProvenance.SIDELOADED
+        }
+    }
+
+    fun extractSigningHistoryCount(pkg: PackageInfo): Int {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                pkg.signingInfo?.signingCertificateHistory?.size
+                    ?: pkg.signingInfo?.apkContentsSigners?.size ?: 0
+            } else {
+                @Suppress("DEPRECATION")
+                pkg.signatures?.size ?: 0
+            }
+        } catch (_: Exception) {
+            0
+        }
+    }
+
+    fun countNativeLibraries(apkFile: File): Int {
+        var count = 0
+        try {
+            ZipFile(apkFile).use { zip ->
+                val entries = zip.entries()
+                while (entries.hasMoreElements()) {
+                    val entry = entries.nextElement()
+                    val name = entry.name.lowercase()
+                    if (name.startsWith("lib/") && name.endsWith(".so")) {
+                        count++
+                    }
+                }
+            }
+        } catch (_: Exception) {
+        }
+        return count
+    }
+
+    fun reportFalsePositiveLocally(threat: InstalledAppThreat, userNote: String = ""): Boolean {
+        val ctx = context ?: return false
+        return try {
+            val outFile = File(ctx.filesDir, "false_positive_reports.jsonl")
+            val json = org.json.JSONObject().apply {
+                put("package", threat.packageName)
+                put("verdict", threat.verdict.name)
+                put("classification", threat.classification.name)
+                put("sha256", threat.sha256)
+                put("note", userNote)
+                put("ts", System.currentTimeMillis())
+            }
+            outFile.appendText(json.toString() + "\n")
+            true
+        } catch (_: Exception) {
+            false
         }
     }
 

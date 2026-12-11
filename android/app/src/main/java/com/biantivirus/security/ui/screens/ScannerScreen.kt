@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.biantivirus.security.core.AppClassification
 import com.biantivirus.security.core.AppScanProgress
 import com.biantivirus.security.core.InstalledAppThreat
 import com.biantivirus.security.model.ScanResult
@@ -37,7 +38,8 @@ fun ScannerScreen(
     appScanResults: List<InstalledAppThreat> = emptyList(),
     onStartAppScanClick: () -> Unit = {},
     onUninstallAppClick: (String) -> Unit = {},
-    onStopAppScanClick: () -> Unit = {}
+    onStopAppScanClick: () -> Unit = {},
+    onReportFalsePositiveClick: (InstalledAppThreat) -> Unit = {}
 ) {
     var selectedTab by remember { mutableIntStateOf(0) } // 0: App Scanner, 1: File Scanner
 
@@ -298,13 +300,19 @@ fun ScannerScreen(
                                                 Text("Uninstall", fontSize = 11.sp)
                                             }
                                         } else {
+                                            val badgeColor = when (app.classification) {
+                                                AppClassification.VERIFIED -> StatusSafe
+                                                AppClassification.UNKNOWN -> GoldAccent
+                                                AppClassification.SUSPICIOUS -> StatusWarning
+                                                AppClassification.MALICIOUS -> StatusThreat
+                                            }
                                             Surface(
-                                                color = StatusSafe.copy(alpha = 0.15f),
+                                                color = badgeColor.copy(alpha = 0.15f),
                                                 shape = RoundedCornerShape(4.dp)
                                             ) {
                                                 Text(
-                                                    text = "CLEAN",
-                                                    color = StatusSafe,
+                                                    text = app.classification.name,
+                                                    color = badgeColor,
                                                     fontSize = 10.sp,
                                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                                 )
@@ -312,8 +320,42 @@ fun ScannerScreen(
                                         }
                                     }
 
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = "Source: ${app.provenance.label}  •  Inspected: ${app.inspectedComponents.joinToString(", ").ifBlank { "Package metadata" }}",
+                                        color = TextMuted,
+                                        fontSize = 10.sp
+                                    )
+                                    app.uninspectedNotes?.let { note ->
+                                        Text(
+                                            text = "Sandbox Note: $note",
+                                            color = GoldAccent,
+                                            fontSize = 10.sp
+                                        )
+                                    }
+
                                     if (isThreat) {
                                         Spacer(modifier = Modifier.height(6.dp))
+                                        app.suspiciousComponent?.let { comp ->
+                                            Text(
+                                                text = "Component: $comp",
+                                                color = GoldAccent,
+                                                fontSize = 10.sp
+                                            )
+                                        }
+                                        if (app.confidenceMeaning.isNotBlank()) {
+                                            Text(
+                                                text = app.confidenceMeaning,
+                                                color = TextSecondary,
+                                                fontSize = 10.sp
+                                            )
+                                        }
+                                        OutlinedButton(
+                                            onClick = { onReportFalsePositiveClick(app) },
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                        ) {
+                                            Text("Report False Positive", color = GoldAccent, fontSize = 10.sp)
+                                        }
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
                                             horizontalArrangement = Arrangement.SpaceBetween,

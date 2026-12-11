@@ -278,6 +278,10 @@ class MainActivity : ComponentActivity() {
                         onStopAppScanClick = {
                             app.appScannerEngine.cancelScan()
                             isAppScanning = false
+                        },
+                        onReportFalsePositiveClick = { threat ->
+                            app.appScannerEngine.reportFalsePositiveLocally(threat, "User-flagged false positive")
+                            Toast.makeText(this, "False-positive report saved locally for review.", Toast.LENGTH_SHORT).show()
                         }
                     )
 

@@ -138,12 +138,12 @@ object DexBytecodeAnalyzer {
                 if (superCls == "Landroid/accessibilityservice/AccessibilityService;") {
                     if (indicators.add("DEX:ACCESSIBILITY_SERVICE_IMPL")) {
                         evidence.add("[$dexName] Implements Android AccessibilityService (${cls.type})")
-                        riskScore += 20
+                        riskScore += 10
                     }
                 } else if (superCls == "Landroid/app/admin/DeviceAdminReceiver;") {
                     if (indicators.add("DEX:DEVICE_ADMIN_RECEIVER")) {
                         evidence.add("[$dexName] Implements DeviceAdminReceiver (${cls.type})")
-                        riskScore += 20
+                        riskScore += 10
                     }
                 }
 
@@ -160,27 +160,27 @@ object DexBytecodeAnalyzer {
                                             target.startsWith("Ldalvik/system/InMemoryDexClassLoader;") -> {
                                             if (indicators.add("DEX:DYNAMIC_CODE_LOADER")) {
                                                 evidence.add("[$dexName] Calls dynamic DEX loader: $target")
-                                                riskScore += 30
+                                                riskScore += 10
                                             }
                                         }
                                         target == "Ljava/lang/Runtime;->exec" ||
                                             target.startsWith("Ljava/lang/ProcessBuilder;->start") -> {
                                             if (indicators.add("DEX:RUNTIME_SHELL_EXEC")) {
                                                 evidence.add("[$dexName] Invokes shell execution: $target")
-                                                riskScore += 25
+                                                riskScore += 10
                                             }
                                         }
                                         target.startsWith("Landroid/telephony/SmsManager;->send") -> {
                                             if (indicators.add("DEX:SILENT_SMS_SEND")) {
                                                 evidence.add("[$dexName] Invokes SmsManager SMS sending API ($target)")
-                                                riskScore += 30
+                                                riskScore += 20
                                             }
                                         }
                                         target == "Landroid/app/admin/DevicePolicyManager;->wipeData" ||
                                             target == "Landroid/app/admin/DevicePolicyManager;->lockNow" -> {
                                             if (indicators.add("DEX:DEVICE_ADMIN_CONTROL")) {
                                                 evidence.add("[$dexName] Invokes sensitive DevicePolicyManager API: $target")
-                                                riskScore += 25
+                                                riskScore += 15
                                             }
                                         }
                                         target == "Ljava/lang/Class;->forName" -> hasClassForName = true
@@ -189,21 +189,21 @@ object DexBytecodeAnalyzer {
                                             hasClipboardRead = true
                                             if (indicators.add("DEX:CLIPBOARD_MONITOR")) {
                                                 evidence.add("[$dexName] Reads system clipboard via ClipboardManager")
-                                                riskScore += 15
+                                                riskScore += 5
                                             }
                                         }
                                         target.startsWith("Landroid/media/MediaRecorder;->start") ||
                                             target.startsWith("Landroid/hardware/Camera;->open") -> {
                                             hasSurveillanceCapture = true
                                             if (indicators.add("DEX:AUDIO_CAMERA_CAPTURE")) {
-                                                evidence.add("[$dexName] Invokes background audio/camera capture ($target)")
-                                                riskScore += 15
+                                                evidence.add("[$dexName] Invokes audio/camera capture ($target)")
+                                                riskScore += 5
                                             }
                                         }
                                         target.startsWith("Landroid/webkit/WebView;->addJavascriptInterface") -> {
                                             if (indicators.add("DEX:WEBVIEW_JS_BRIDGE")) {
                                                 evidence.add("[$dexName] Exposes Java object to WebView JS bridge")
-                                                riskScore += 15
+                                                riskScore += 5
                                             }
                                         }
                                         target.startsWith("Ljavax/crypto/Cipher;->getInstance") -> {
@@ -216,12 +216,12 @@ object DexBytecodeAnalyzer {
                                     if (s.length in 12..180 && RAW_IP_URL_REGEX.containsMatchIn(s)) {
                                         if (indicators.add("DEX:HARDCODED_RAW_IP_URL")) {
                                             evidence.add("[$dexName] Hardcoded raw IP URL in bytecode: ${s.take(64)}")
-                                            riskScore += 20
+                                            riskScore += 15
                                         }
                                     } else if (s.contains("/system/xbin/su") || s.contains("/system/bin/su")) {
                                         if (indicators.add("DEX:ROOT_BINARY_PROBE")) {
                                             evidence.add("[$dexName] Bytecode probes for su root binary")
-                                            riskScore += 20
+                                            riskScore += 5
                                         }
                                     }
                                 }
@@ -236,36 +236,36 @@ object DexBytecodeAnalyzer {
             return DexAnalysisResult(dexFound = false, error = "No valid DEX headers found")
         }
 
-        // Cross-indicator API combination correlation
+        // Cross-indicator YARA-style multi-condition API combination correlation
         if ("DEX:SILENT_SMS_SEND" in indicators && "DEX:DYNAMIC_CODE_LOADER" in indicators) {
             combinations.add("COMBO:DROPPER_SMS_LOADER")
             evidence.add("API combination: Dynamic DEX loading paired with silent SMS sending")
-            riskScore += 20
+            riskScore += 40
         }
         if ("DEX:ACCESSIBILITY_SERVICE_IMPL" in indicators && "DEX:RUNTIME_SHELL_EXEC" in indicators) {
             combinations.add("COMBO:SPYWARE_ACCESSIBILITY_EXEC")
             evidence.add("API combination: AccessibilityService paired with shell command execution")
-            riskScore += 20
+            riskScore += 45
         }
-        if (hasClassForName && hasReflectionInvoke && "DEX:DYNAMIC_CODE_LOADER" in indicators) {
+        if (hasClassForName && hasReflectionInvoke && "DEX:DYNAMIC_CODE_LOADER" in indicators && "DEX:HARDCODED_RAW_IP_URL" in indicators) {
             combinations.add("COMBO:REFLECTIVE_DYNAMIC_LOADER")
-            evidence.add("API combination: Reflection invoke + Class.forName + DexClassLoader")
-            riskScore += 15
+            evidence.add("API combination: Reflection invoke + Class.forName + DexClassLoader + Raw IP URL")
+            riskScore += 35
         }
-        if (hasClipboardRead && ("DEX:HARDCODED_RAW_IP_URL" in indicators || "DEX:DYNAMIC_CODE_LOADER" in indicators)) {
+        if (hasClipboardRead && "DEX:HARDCODED_RAW_IP_URL" in indicators && "DEX:DYNAMIC_CODE_LOADER" in indicators) {
             combinations.add("COMBO:CRYPTO_CLIPPER")
-            evidence.add("API combination: Clipboard access paired with raw IP C2 or dynamic loader")
-            riskScore += 25
+            evidence.add("API combination: Clipboard access paired with raw IP C2 and dynamic loader")
+            riskScore += 45
         }
-        if (hasSurveillanceCapture && ("DEX:SILENT_SMS_SEND" in indicators || "DEX:ACCESSIBILITY_SERVICE_IMPL" in indicators)) {
+        if (hasSurveillanceCapture && ("DEX:SILENT_SMS_SEND" in indicators || ("DEX:ACCESSIBILITY_SERVICE_IMPL" in indicators && "DEX:HARDCODED_RAW_IP_URL" in indicators))) {
             combinations.add("COMBO:SURVEILLANCE_SPYWARE")
-            evidence.add("API combination: Audio/Camera capture paired with Accessibility or silent SMS")
-            riskScore += 25
+            evidence.add("API combination: Audio/Camera capture paired with silent SMS or Accessibility + raw IP C2")
+            riskScore += 45
         }
         if (hasBulkCipher && ("DEX:DEVICE_ADMIN_CONTROL" in indicators || "DEX:DEVICE_ADMIN_RECEIVER" in indicators)) {
             combinations.add("COMBO:RANSOMWARE_FILE_LOCKER")
             evidence.add("API combination: Cryptographic Cipher paired with DeviceAdmin lock/wipe control")
-            riskScore += 25
+            riskScore += 45
         }
 
         return DexAnalysisResult(
