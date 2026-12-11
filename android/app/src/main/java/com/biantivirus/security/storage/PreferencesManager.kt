@@ -17,6 +17,8 @@ class PreferencesManager(context: Context) {
         private const val KEY_UI_THEME = "ui_theme"
         private const val KEY_UI_ACCENT = "ui_accent"
         private const val KEY_UI_ANIMATIONS_ENABLED = "ui_animations_enabled"
+        private const val KEY_COOLING_MODE_ENABLED = "smart_cooling_enabled"
+        private const val KEY_BATTERY_SAVER_ENABLED = "smart_battery_saver_enabled"
 
         const val THEME_CLASSIC_BLACK_GOLD = "classic_black_gold"
         const val THEME_MIDNIGHT_DARK = "midnight_dark"
@@ -80,5 +82,17 @@ class PreferencesManager(context: Context) {
             .putString(KEY_UI_ACCENT, ACCENT_GOLD)
             .putBoolean(KEY_UI_ANIMATIONS_ENABLED, true)
             .apply()
+    }
+
+    fun isCoolingModeEnabled(): Boolean = prefs.getBoolean(KEY_COOLING_MODE_ENABLED, false)
+
+    fun setCoolingModeEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_COOLING_MODE_ENABLED, enabled).apply()
+    }
+
+    fun isBatterySaverEnabled(): Boolean = prefs.getBoolean(KEY_BATTERY_SAVER_ENABLED, false)
+
+    fun setBatterySaverEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_BATTERY_SAVER_ENABLED, enabled).apply()
     }
 }

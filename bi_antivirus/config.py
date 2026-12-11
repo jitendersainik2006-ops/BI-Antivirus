@@ -48,7 +48,7 @@ for _directory in (DATA_DIR, LOGS_DIR, QUARANTINE_DIR, QUARANTINE_VAULT_DIR, REP
 # Application Meta
 APP_NAME = "BI Antivirus"
 APP_SUBTITLE = "Black Intel Cyber Defense Platform"
-APP_VERSION = "2.4.0"
+APP_VERSION = "2.5.0"
 ENGINE_VERSION = "2026.11-RELEASE"
 SIGNATURE_DB_VERSION = "2026.11.02.1"
 
@@ -235,6 +235,8 @@ DEFAULT_SETTINGS = {
     "ui_theme": "classic_black_gold",
     "ui_accent": "gold",
     "ui_animations_enabled": True,
+    "smart_cooling_enabled": False,
+    "smart_battery_saver_enabled": False,
     "max_free_scans_per_day": 5,
     "realtime_protection_enabled": True,
     "web_protection_enabled": True,

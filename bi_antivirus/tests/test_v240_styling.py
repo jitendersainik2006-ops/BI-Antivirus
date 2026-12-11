@@ -33,7 +33,7 @@ class TestV240Styling(unittest.TestCase):
         shutil.rmtree(self.tmp_dir, ignore_errors=True)
 
     def test_version_and_preset_definitions(self):
-        self.assertEqual(APP_VERSION, "2.4.0")
+        self.assertEqual(APP_VERSION, "2.5.0")
         self.assertEqual(
             set(THEME_PRESETS.keys()),
             {"classic_black_gold", "midnight_dark", "clean_light"},

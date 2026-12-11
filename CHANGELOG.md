@@ -1,5 +1,11 @@
 # BI Antivirus Changelog
 
+## v2.5.0 (Pushed to `main` — Pending Separate GitHub Release Approval)
+- **Smart CPU Cooling (Windows + Android):** Real CPU utilization monitoring (`GetSystemTimes` on Windows, `/proc/stat` on Android where accessible), High CPU warning (`>= 80%`), honest temperature reporting (`Unavailable` when OS/SELinux restricts sensors), and user-controlled Smart Cooling Mode reducing app-side background refreshes & scan concurrency without claiming hardware fan control.
+- **Smart Battery Saver (Windows + Android):** Real battery % and charging status (`GetSystemPowerStatus` on Windows, `BatteryManager` on Android), Low Battery warning (`<= 20%` on battery), honest `Desktop / AC-Only (No Battery Detected)` reporting when no battery is present, and Battery Saver ON/OFF toggle that reduces animations and optimizes scan pacing without aggressive task killing.
+- **Device Performance Center:** Unified CPU, RAM (`GlobalMemoryStatusEx` / `ActivityManager.MemoryInfo`), and Battery view with `Good` / `Normal` / `High` indicators and **One-Tap Optimize** with confirmation and real before/after readings.
+- **Verification:** `348/348` Windows tests passing; `105/105` Android unit tests passing; physical Android phone testing remains PENDING.
+
 ## v2.4.0 (Published GitHub Release)
 - **Premium Styling & Theme Presets (Windows + Android):** Added 3 instant-switching themes (`Classic Black & Gold`, `Midnight Dark`, `Clean Light`) with full restart persistence.
 - **Accent Color Customization:** Added `Gold`, `Blue`, `Purple`, and `Green` accent options plus one-click `Reset to Default` in Settings.

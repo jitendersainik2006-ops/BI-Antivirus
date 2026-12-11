@@ -41,7 +41,8 @@ fun DashboardScreen(
     onLicenseClick: () -> Unit,
     onSettingsClick: () -> Unit,
     onWebShieldClick: () -> Unit = {},
-    onRocketBoostClick: () -> Unit = {}
+    onRocketBoostClick: () -> Unit = {},
+    onPerformanceCenterClick: () -> Unit = {}
 ) {
     val scrollState = rememberScrollState()
     var showBreakdownDialog by remember { mutableStateOf(false) }
@@ -398,6 +399,19 @@ fun DashboardScreen(
                     icon = Icons.Default.Settings,
                     modifier = Modifier.weight(1f),
                     onClick = onSettingsClick
+                )
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // Action Grid Row 7 (v2.5.0 Performance Center)
+            Row(modifier = Modifier.fillMaxWidth()) {
+                ActionCard(
+                    title = "Performance Center",
+                    subtitle = "CPU cooling, Battery Saver & Optimize",
+                    icon = Icons.Default.Speed,
+                    modifier = Modifier.weight(1f),
+                    onClick = onPerformanceCenterClick
                 )
             }
         }

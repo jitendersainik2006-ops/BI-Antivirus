@@ -52,7 +52,8 @@ enum class CurrentScreen {
     OEM_SHIELD,
     LICENSE,
     WEB_SHIELD,
-    ROCKET_BOOST
+    ROCKET_BOOST,
+    PERFORMANCE_CENTER
 }
 
 class MainActivity : ComponentActivity() {
@@ -60,6 +61,9 @@ class MainActivity : ComponentActivity() {
     private val app by lazy { application as BIAntivirusApp }
     private val postureAuditor by lazy { DevicePostureAuditor(this) }
     private val webAuditor by lazy { com.biantivirus.security.core.WebReputationAuditor(this) }
+    private val performanceMonitor by lazy {
+        com.biantivirus.security.core.DevicePerformanceMonitor(this, app.preferencesManager)
+    }
     private val smartScanEngine by lazy {
         com.biantivirus.security.core.SmartScanEngine(
             context = this,
@@ -185,7 +189,7 @@ class MainActivity : ComponentActivity() {
         licenseSummary = app.licenseManager.getStatusSummary()
         uiTheme = app.preferencesManager.getUiTheme()
         uiAccent = app.preferencesManager.getUiAccent()
-        uiAnimationsEnabled = app.preferencesManager.isAnimationsEnabled()
+        uiAnimationsEnabled = app.preferencesManager.isAnimationsEnabled() && !app.preferencesManager.isBatterySaverEnabled()
         refreshPermissions()
 
         // Initial security health score calculation
@@ -256,7 +260,8 @@ class MainActivity : ComponentActivity() {
                         },
                         onSettingsClick = { navigateTo(CurrentScreen.SETTINGS) },
                         onWebShieldClick = { navigateTo(CurrentScreen.WEB_SHIELD) },
-                        onRocketBoostClick = { navigateTo(CurrentScreen.ROCKET_BOOST) }
+                        onRocketBoostClick = { navigateTo(CurrentScreen.ROCKET_BOOST) },
+                        onPerformanceCenterClick = { navigateTo(CurrentScreen.PERFORMANCE_CENTER) }
                     )
 
                     CurrentScreen.SCANNER -> ScannerScreen(
@@ -396,6 +401,14 @@ class MainActivity : ComponentActivity() {
                         },
                         onConfirmRocketBoost = { runRocketBoost() },
                         onIssueActionClick = { issue -> handleSmartIssueAction(issue) },
+                        onBackClick = { navigateBack() }
+                    )
+
+                    CurrentScreen.PERFORMANCE_CENTER -> PerformanceCenterScreen(
+                        monitor = performanceMonitor,
+                        onBatterySaverToggled = { saverEnabled ->
+                            uiAnimationsEnabled = app.preferencesManager.isAnimationsEnabled() && !saverEnabled
+                        },
                         onBackClick = { navigateBack() }
                     )
                 }
