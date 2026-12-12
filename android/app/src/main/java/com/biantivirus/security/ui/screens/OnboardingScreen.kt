@@ -145,6 +145,18 @@ fun OnboardingScreen(
                 title = "Zero Invasive Permissions",
                 description = "Uses Android's Storage Access Framework. The app only accesses documents you explicitly select."
             )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            OnboardingFeatureCard(
+                icon = Icons.Default.Shield,
+                title = "Transparent Permission Controls",
+                description = if (showNotificationPrompt) {
+                    "App discovery & SAF file selection work on demand. Scan notifications are optional below or anytime in Settings."
+                } else {
+                    "App discovery & SAF file selection work on demand. No runtime notification prompt is required on this Android version."
+                }
+            )
         }
 
         Spacer(modifier = Modifier.height(24.dp))

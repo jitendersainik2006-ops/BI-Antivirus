@@ -98,16 +98,38 @@ class FileScanner:
                 pass
 
     def _is_excluded(self, file_path: Path, exclusions_paths: List[str], exclusions_exts: List[str]) -> bool:
-        """Check whether the path or extension is on the exclusion list."""
-        path_str = str(file_path).lower()
+        """Check whether the path or extension is on the exclusion list using path-boundary matching."""
         ext = file_path.suffix.lower()
-
-        if ext in exclusions_exts:
+        norm_exts = {e.lower() if e.startswith(".") else f".{e.lower()}" for e in exclusions_exts if e}
+        if ext in norm_exts:
             return True
 
+        try:
+            norm_file = os.path.normcase(os.path.abspath(str(file_path)))
+        except Exception:
+            norm_file = str(file_path).lower()
+
+        file_parts_lower = [part.lower() for part in Path(norm_file).parts]
+
         for excl in exclusions_paths:
-            if excl and excl.lower() in path_str:
-                return True
+            if not excl:
+                continue
+            excl_clean = excl.strip().rstrip("\\/")
+            if not excl_clean:
+                continue
+            # Bare folder/file name (e.g. "fixtures", "node_modules"): match exact path component only,
+            # so "test" matches ".../test/a.txt" but never ".../testing/a.txt".
+            if "\\" not in excl_clean and "/" not in excl_clean and ":" not in excl_clean:
+                if excl_clean.lower() in file_parts_lower:
+                    return True
+                continue
+            try:
+                norm_excl = os.path.normcase(os.path.abspath(excl_clean)).rstrip("\\/")
+                if norm_file == norm_excl or norm_file.startswith(norm_excl + os.sep):
+                    return True
+            except Exception:
+                if excl_clean.lower() in norm_file:
+                    return True
 
         return False
 

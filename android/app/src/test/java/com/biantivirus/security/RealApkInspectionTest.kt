@@ -67,4 +67,18 @@ class RealApkInspectionTest {
             assertTrue("No malicious DEX combos should fire on ${apk.name}: ${dex.apiCombinations}", dex.apiCombinations.isEmpty())
         }
     }
+
+    @Test
+    fun `corrupt and truncated APK files are handled safely without crashing`() {
+        val tmpCorrupt = File(System.getProperty("java.io.tmpdir"), "bi_corrupt_${System.nanoTime()}.apk")
+        try {
+            tmpCorrupt.writeBytes(byteArrayOf(0x50, 0x4B, 0x03, 0x04, 0x00, 0x11, 0x22, 0x33))
+            val cert = CertificateInspector.inspectApkSigningBlock(tmpCorrupt)
+            val dex = DexBytecodeAnalyzer.analyzeApkFile(tmpCorrupt)
+            assertFalse("Corrupt APK must not report valid cert", cert.parsed)
+            assertFalse("Corrupt APK must not report valid DEX", dex.dexFound)
+        } finally {
+            tmpCorrupt.delete()
+        }
+    }
 }

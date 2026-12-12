@@ -22,6 +22,10 @@ if not defined PY_EXE (
     where python >nul 2>&1
     if not errorlevel 1 set "PY_EXE=python"
 )
+if not defined PY_EXE (
+    where py >nul 2>&1
+    if not errorlevel 1 set "PY_EXE=py -3"
+)
 
 if not defined PY_EXE (
     echo.

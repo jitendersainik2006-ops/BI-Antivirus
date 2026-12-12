@@ -42,7 +42,8 @@ fun DashboardScreen(
     onSettingsClick: () -> Unit,
     onWebShieldClick: () -> Unit = {},
     onRocketBoostClick: () -> Unit = {},
-    onPerformanceCenterClick: () -> Unit = {}
+    onPerformanceCenterClick: () -> Unit = {},
+    onQrScannerClick: () -> Unit = {}
 ) {
     val scrollState = rememberScrollState()
     var showBreakdownDialog by remember { mutableStateOf(false) }
@@ -404,7 +405,7 @@ fun DashboardScreen(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Action Grid Row 7 (v2.5.0 Performance Center)
+            // Action Grid Row 7 (Performance Center + QR Security Scanner)
             Row(modifier = Modifier.fillMaxWidth()) {
                 ActionCard(
                     title = "Performance Center",
@@ -412,6 +413,14 @@ fun DashboardScreen(
                     icon = Icons.Default.Speed,
                     modifier = Modifier.weight(1f),
                     onClick = onPerformanceCenterClick
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+                ActionCard(
+                    title = "QR Security Scan",
+                    subtitle = "Inspect QR links safely",
+                    icon = Icons.Default.QrCodeScanner,
+                    modifier = Modifier.weight(1f),
+                    onClick = onQrScannerClick
                 )
             }
         }

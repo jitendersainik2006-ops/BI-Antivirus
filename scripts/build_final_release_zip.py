@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-BI Antivirus v1.1.0 — Final Portable Release Packager
-Outputs: D:/BI-Antivirus/release/BI_Antivirus_Windows_v1.1.0_Portable.zip
+BI Antivirus v2.7.3 — Final Portable Release Packager
+Outputs: D:/BI-Antivirus/release/BI_Antivirus_Windows_v2.7.3_Portable.zip
 Strictly excludes secrets, .env, .key, .pem, .jks, tests, caches, and user data files.
 """
 
@@ -12,7 +12,7 @@ from pathlib import Path
 ROOT = Path(r"D:\BI-Antivirus")
 RELEASE_DIR = ROOT / "release"
 RELEASE_DIR.mkdir(parents=True, exist_ok=True)
-ZIP_PATH = RELEASE_DIR / "BI_Antivirus_Windows_v2.7.1_Portable.zip"
+ZIP_PATH = RELEASE_DIR / "BI_Antivirus_Windows_v2.7.3_Portable.zip"
 
 INCLUDE_FILES = [
     "main.py",
@@ -43,6 +43,7 @@ EXCLUDED_NAMES_OR_PARTS = (
     "__pycache__",
     ".pyc",
     ".pyo",
+    "v273_emulator_dashboard.png",
     ".git",
     ".log",
     ".tmp",
@@ -104,7 +105,7 @@ def main() -> int:
 
         # Include clear portable installation & launch instructions at root
         install_txt = (
-            "BI ANTIVIRUS ENTERPRISE v1.1.0 — PORTABLE INSTALLATION & LAUNCH GUIDE\r\n"
+            "BI ANTIVIRUS ENTERPRISE v2.7.3 — PORTABLE INSTALLATION & LAUNCH GUIDE\r\n"
             "========================================================================\r\n\r\n"
             "1. INSTALLATION (FRESH OR UPGRADE):\r\n"
             "   - Extract this ZIP to a folder on your D: drive (e.g. D:\\BI-Antivirus).\r\n"

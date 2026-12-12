@@ -23,6 +23,7 @@ import com.biantivirus.security.core.AppPrivacyProfile
 import com.biantivirus.security.core.PrivacyAuditReport
 import com.biantivirus.security.core.PrivacyRiskLevel
 import com.biantivirus.security.core.SecuritySettingRecommendation
+import com.biantivirus.security.core.UsageAccessReport
 import com.biantivirus.security.ui.theme.*
 
 @Composable
@@ -33,7 +34,10 @@ fun PrivacyScreen(
     onManageApp: (String) -> Unit,
     onBackClick: () -> Unit,
     recommendations: List<SecuritySettingRecommendation> = emptyList(),
-    offlineIntelMetadata: Map<String, String> = emptyMap()
+    offlineIntelMetadata: Map<String, String> = emptyMap(),
+    usageAccessReport: UsageAccessReport? = null,
+    onAnalyzeUsageClick: () -> Unit = {},
+    onOpenUsageSettingsClick: () -> Unit = {}
 ) {
     var selectedCategory by remember { mutableStateOf("ALL") }
 
@@ -98,6 +102,59 @@ fun PrivacyScreen(
             }
 
             Spacer(modifier = Modifier.height(16.dp))
+
+            // Optional On-Demand Usage Access Activity Review
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(BgCard)
+                    .border(1.dp, BorderSubtle, RoundedCornerShape(10.dp))
+                    .padding(12.dp)
+            ) {
+                Column {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Optional App Activity (Usage Access)", color = GoldAccent, fontSize = 13.sp)
+                        Text(
+                            text = if (usageAccessReport?.permissionGranted == true) "GRANTED" else "OPTIONAL",
+                            color = if (usageAccessReport?.permissionGranted == true) StatusSafe else TextMuted,
+                            fontSize = 11.sp
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = usageAccessReport?.statusMessage
+                            ?: "Inspects recent 24h foreground app activity locally only when you tap Analyze. Usage history never leaves your device.",
+                        color = TextSecondary,
+                        fontSize = 11.sp
+                    )
+                    if (usageAccessReport != null && usageAccessReport.recentApps.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        usageAccessReport.recentApps.take(4).forEach { appUsage ->
+                            Text(
+                                text = "• ${appUsage.packageName}: ${appUsage.totalForegroundMinutes} min (24h)",
+                                color = TextPrimary,
+                                fontSize = 11.sp
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = onAnalyzeUsageClick) {
+                            Text("Analyze App Activity", color = GoldAccent, fontSize = 11.sp)
+                        }
+                        OutlinedButton(onClick = onOpenUsageSettingsClick) {
+                            Text("Usage Access Settings", color = TextSecondary, fontSize = 11.sp)
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
 
             // Score Banner
             val scoreColor = when {

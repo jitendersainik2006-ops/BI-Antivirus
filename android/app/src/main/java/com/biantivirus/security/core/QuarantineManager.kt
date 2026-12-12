@@ -321,11 +321,17 @@ class QuarantineManager(private val baseDirectory: File) {
             )
         }
 
-        // Overwrite protection check
+        // Overwrite protection & path-traversal confinement check
         if (!targetDirectory.exists()) {
             targetDirectory.mkdirs()
         }
-        val targetFile = File(targetDirectory, record.originalFileName)
+        val safeName = File(record.originalFileName).name.ifBlank { "restored_${record.id}.bin" }
+        val targetFile = File(targetDirectory, safeName)
+        val canonicalDir = targetDirectory.canonicalPath
+        val canonicalTarget = targetFile.canonicalPath
+        if (!canonicalTarget.startsWith(canonicalDir + File.separator)) {
+            return RestoreResult.TamperDetected("Unsafe restore filename rejected (path traversal attempt).")
+        }
         if (targetFile.exists() && !allowOverwrite) {
             return RestoreResult.DestinationExists(targetFile.absolutePath)
         }

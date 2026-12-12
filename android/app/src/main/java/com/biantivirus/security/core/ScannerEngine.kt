@@ -88,8 +88,38 @@ class ScannerEngine(
         }
 
         return try {
-            val rawBytes = inputStream.readBytes()
-            val totalBytes = rawBytes.size.toLong()
+            val shaDigest = java.security.MessageDigest.getInstance("SHA-256")
+            val md5Digest = java.security.MessageDigest.getInstance("MD5")
+            val maxDeepInspectBytes = 32 * 1024 * 1024
+            val boundedOut = java.io.ByteArrayOutputStream()
+            val buf = ByteArray(65536)
+            var totalBytes = 0L
+            while (true) {
+                if (cancelRequested.get() || Thread.currentThread().isInterrupted) {
+                    return ScanResult(
+                        scanId = scanId,
+                        fileName = fileName,
+                        filePath = filePath,
+                        fileSize = fileSize,
+                        sha256 = "",
+                        md5 = "",
+                        entropy = 0.0,
+                        verdict = ScanVerdict.SCAN_ERROR,
+                        severity = ThreatSeverity.LOW,
+                        errorMessage = "SCAN_CANCELLED: Scan was interrupted or cancelled by the user."
+                    )
+                }
+                val read = inputStream.read(buf)
+                if (read <= 0) break
+                shaDigest.update(buf, 0, read)
+                md5Digest.update(buf, 0, read)
+                val remaining = maxDeepInspectBytes - boundedOut.size()
+                if (remaining > 0) {
+                    boundedOut.write(buf, 0, minOf(read, remaining))
+                }
+                totalBytes += read
+            }
+            val rawBytes = boundedOut.toByteArray()
 
             // 1. Check for corrupted / truncated test payloads or empty streams
             if (rawBytes.isEmpty()) {
@@ -141,8 +171,10 @@ class ScannerEngine(
                 )
             }
 
-            // 3. Calculate cryptographic digests
-            val hashResult = HashEngine.calculateHashes(ByteArrayInputStream(rawBytes))
+            // 3. Cryptographic digests from streaming pass (safe for >32 MB files)
+            val streamSha256 = shaDigest.digest().joinToString("") { "%02x".format(it) }
+            val streamMd5 = md5Digest.digest().joinToString("") { "%02x".format(it) }
+            val hashResult = HashResult(sha256 = streamSha256, md5 = streamMd5, bytesProcessed = totalBytes)
 
             // 3b. Duplicate scan avoidance for identical known-clean files
             val cachedClean = recentCleanCache[hashResult.sha256]
@@ -229,7 +261,7 @@ class ScannerEngine(
                             while (entry != null && entryCount < 25) {
                                 entryCount++
                                 if (!entry.isDirectory) {
-                                    val entryBytes = zis.readNBytes(512 * 1024)
+                                    val entryBytes = CertificateInspector.readStreamBounded(zis, 512 * 1024)
                                     if (entryBytes.isNotEmpty()) {
                                         val entryHeur = HeuristicEngine.evaluate(
                                             fileName = entry.name,

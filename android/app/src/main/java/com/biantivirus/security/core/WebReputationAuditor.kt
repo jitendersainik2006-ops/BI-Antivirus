@@ -65,6 +65,21 @@ class WebReputationAuditor(private val context: Context? = null) {
         }
     }
 
+    private fun matchesKnownScamDomain(domain: String): Boolean {
+        val clean = domain.trim().lowercase(Locale.ROOT)
+        if (clean.isEmpty()) return false
+        if (knownScamDomains.contains(clean)) return true
+        return knownScamDomains.any { blocked -> clean.endsWith(".$blocked") }
+    }
+
+    fun isMaliciousDomain(domain: String): Boolean {
+        val clean = domain.trim().lowercase(Locale.ROOT)
+        if (clean.isEmpty()) return false
+        if (matchesKnownScamDomain(clean)) return true
+        val result = auditUrl("https://$clean")
+        return result.verdict == WebVerdict.PHISHING || result.verdict == WebVerdict.MALICIOUS
+    }
+
     fun auditUrl(urlString: String): WebReputationResult {
         val cleanUrl = urlString.trim()
         val reasons = mutableListOf<String>()
@@ -81,7 +96,7 @@ class WebReputationAuditor(private val context: Context? = null) {
             cleanUrl.lowercase(Locale.ROOT)
         }
 
-        if (knownScamDomains.contains(domain)) {
+        if (matchesKnownScamDomain(domain)) {
             score += 80
             reasons.add("Domain matches offline phishing/scam blocklist ($domain)")
         }

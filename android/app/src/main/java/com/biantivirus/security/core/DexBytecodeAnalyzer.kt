@@ -7,6 +7,7 @@ import org.jf.dexlib2.iface.reference.MethodReference
 import org.jf.dexlib2.iface.reference.StringReference
 import java.io.ByteArrayInputStream
 import java.io.File
+import java.util.zip.ZipFile
 import java.util.zip.ZipInputStream
 
 data class DexAnalysisResult(
@@ -53,7 +54,7 @@ object DexBytecodeAnalyzer {
                     while (entry != null && dexBuffers.size < MAX_DEX_FILES && totalBytes < MAX_TOTAL_DEX_BYTES) {
                         val entryBase = entry.name.substringAfterLast('/')
                         if (!entry.isDirectory && DEX_NAME_REGEX.matches(entryBase)) {
-                            val dexBytes = zis.readNBytes(MAX_SINGLE_DEX_BYTES)
+                            val dexBytes = CertificateInspector.readStreamBounded(zis, MAX_SINGLE_DEX_BYTES)
                             if (dexBytes.isNotEmpty()) {
                                 totalBytes += dexBytes.size
                                 dexBuffers.add(entry.name to dexBytes)
@@ -77,19 +78,20 @@ object DexBytecodeAnalyzer {
         return try {
             val dexBuffers = mutableListOf<Pair<String, ByteArray>>()
             var totalBytes = 0
-            apkFile.inputStream().use { fis ->
-                ZipInputStream(fis).use { zis ->
-                    var entry = zis.nextEntry
-                    while (entry != null && dexBuffers.size < MAX_DEX_FILES && totalBytes < MAX_TOTAL_DEX_BYTES) {
-                        val entryBase = entry.name.substringAfterLast('/')
-                        if (!entry.isDirectory && DEX_NAME_REGEX.matches(entryBase)) {
-                            val dexBytes = zis.readNBytes(MAX_SINGLE_DEX_BYTES)
-                            if (dexBytes.isNotEmpty()) {
-                                totalBytes += dexBytes.size
-                                dexBuffers.add(entry.name to dexBytes)
-                            }
-                        }
-                        entry = zis.nextEntry
+            ZipFile(apkFile).use { zip ->
+                val dexEntries = zip.entries().asSequence()
+                    .filter { !it.isDirectory && DEX_NAME_REGEX.matches(it.name.substringAfterLast('/')) }
+                    .sortedBy { entry ->
+                        val numPart = entry.name.substringAfterLast('/').removePrefix("classes").removeSuffix(".dex")
+                        if (numPart.isEmpty()) 1 else (numPart.toIntOrNull() ?: 999)
+                    }
+                    .toList()
+                for (entry in dexEntries) {
+                    if (dexBuffers.size >= MAX_DEX_FILES || totalBytes >= MAX_TOTAL_DEX_BYTES) break
+                    val dexBytes = zip.getInputStream(entry).use { CertificateInspector.readStreamBounded(it, MAX_SINGLE_DEX_BYTES) }
+                    if (dexBytes.isNotEmpty()) {
+                        totalBytes += dexBytes.size
+                        dexBuffers.add(entry.name to dexBytes)
                     }
                 }
             }

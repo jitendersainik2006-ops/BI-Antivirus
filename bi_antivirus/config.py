@@ -7,6 +7,7 @@ All storage paths (databases, logs, quarantine, reports) are kept on D: drive.
 from pathlib import Path
 import os
 import json
+import tempfile
 
 # Base Project Path (Dynamically Resolved with D: Drive Canonical Fallback)
 _ENV_ROOT = os.environ.get("BI_PROJECT_ROOT")
@@ -21,12 +22,44 @@ else:
     else:
         PROJECT_ROOT = _detected
 
-# Dedicated Storage Directories on D: Drive
-DATA_DIR = PROJECT_ROOT / "data"
-LOGS_DIR = PROJECT_ROOT / "logs"
-QUARANTINE_DIR = PROJECT_ROOT / "quarantine"
+def _is_writable_dir(path: Path) -> bool:
+    probe_path = None
+    try:
+        path.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", prefix=".bi_write_probe_", dir=path, delete=False
+        ) as probe:
+            probe_path = Path(probe.name)
+            probe.write("ok")
+            probe.flush()
+        probe_path.unlink()
+        return True
+    except Exception:
+        if probe_path is not None:
+            try:
+                probe_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+        return False
+
+
+def resolve_runtime_root(project_root: Path) -> Path:
+    """Use project_root when writable (e.g. D: drive / Portable ZIP), else %LOCALAPPDATA%\\BI Antivirus."""
+    if _is_writable_dir(project_root / "data"):
+        return project_root
+    local_app = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "BI Antivirus"
+    local_app.mkdir(parents=True, exist_ok=True)
+    return local_app
+
+
+RUNTIME_ROOT = resolve_runtime_root(PROJECT_ROOT)
+
+# Dedicated Storage Directories (D: Drive / Portable when writable, else per-user AppData)
+DATA_DIR = RUNTIME_ROOT / "data"
+LOGS_DIR = RUNTIME_ROOT / "logs"
+QUARANTINE_DIR = RUNTIME_ROOT / "quarantine"
 QUARANTINE_VAULT_DIR = QUARANTINE_DIR / "vault"
-REPORTS_DIR = PROJECT_ROOT / "reports"
+REPORTS_DIR = RUNTIME_ROOT / "reports"
 TEMPLATES_DIR = PROJECT_ROOT / "integrations" / "templates"
 SCRATCH_DIR = DATA_DIR / "crypto_test_scratch"
 CONFIG_FILE = DATA_DIR / "settings.json"
@@ -41,14 +74,19 @@ WEBHOOK_LOG_PATH = LOGS_DIR / "webhook_events.log"
 API_KEY_FILE = DATA_DIR / "api_key.txt"
 VAULT_KEY_PATH = DATA_DIR / "vault_master.dpapi"
 
-# Ensure all directories exist on D: drive
+# Ensure all directories exist
 for _directory in (DATA_DIR, LOGS_DIR, QUARANTINE_DIR, QUARANTINE_VAULT_DIR, REPORTS_DIR, TEMPLATES_DIR, SCRATCH_DIR):
     _directory.mkdir(parents=True, exist_ok=True)
+
+_BUNDLED_SIG_DB = PROJECT_ROOT / "data" / "signatures.db"
+if SIGNATURES_DB_PATH != _BUNDLED_SIG_DB and _BUNDLED_SIG_DB.exists() and not SIGNATURES_DB_PATH.exists():
+    import shutil as _shutil
+    _shutil.copy2(_BUNDLED_SIG_DB, SIGNATURES_DB_PATH)
 
 # Application Meta
 APP_NAME = "BI Antivirus"
 APP_SUBTITLE = "Black Intel Cyber Defense Platform"
-APP_VERSION = "2.7.1"
+APP_VERSION = "2.7.3"
 ENGINE_VERSION = "2026.11-RELEASE"
 SIGNATURE_DB_VERSION = "2026.11.02.1"
 

@@ -27,7 +27,7 @@ class TestV250PerformanceCenter(unittest.TestCase):
         shutil.rmtree(self.tmp_dir, ignore_errors=True)
 
     def test_version_and_default_settings(self):
-        self.assertEqual(APP_VERSION, "2.7.1")
+        self.assertEqual(APP_VERSION, "2.7.3")
         self.assertFalse(DEFAULT_SETTINGS["smart_cooling_enabled"])
         self.assertFalse(DEFAULT_SETTINGS["smart_battery_saver_enabled"])
 

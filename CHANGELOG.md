@@ -1,5 +1,11 @@
 # BI Antivirus Changelog
 
+## v2.7.3 (Release Candidate)
+- **Security and compatibility:** Bounded streaming APK inspection, quarantine restore path confinement, resilient local DNS fallback and counters, parent-domain scam matching, Android API 26–34 bounded stream reads, and Windows path-boundary exclusions.
+- **Android:** Added user-started QR scanning with in-memory CameraX/ZXing frame analysis, QR threat verdicts without automatic link opening, optional usage-access privacy information, and local DNS-only Web Shield controls. QR frame conversion handles row/pixel strides and crop bounds; physical QR capture remains untested.
+- **Windows:** Added unique non-destructive writable-directory probes; aligned Setup metadata with 2.7.3 and removed the default-checked unused quick-scan task.
+- **Verification:** Current Android result is `126/126` unit tests passing. Current targeted Windows result is `9/9`; prior full Windows coverage passed all `358` unique cases across the restricted full run and two targeted reruns. Windows Setup is built but Authenticode unsigned. Physical Android device testing remains pending.
+
 ## v2.5.0 (Pushed to `main` — Pending Separate GitHub Release Approval)
 - **Smart CPU Cooling (Windows + Android):** Real CPU utilization monitoring (`GetSystemTimes` on Windows, `/proc/stat` on Android where accessible), High CPU warning (`>= 80%`), honest temperature reporting (`Unavailable` when OS/SELinux restricts sensors), and user-controlled Smart Cooling Mode reducing app-side background refreshes & scan concurrency without claiming hardware fan control.
 - **Smart Battery Saver (Windows + Android):** Real battery % and charging status (`GetSystemPowerStatus` on Windows, `BatteryManager` on Android), Low Battery warning (`<= 20%` on battery), honest `Desktop / AC-Only (No Battery Detected)` reporting when no battery is present, and Battery Saver ON/OFF toggle that reduces animations and optimizes scan pacing without aggressive task killing.

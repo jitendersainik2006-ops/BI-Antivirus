@@ -45,7 +45,7 @@ object ApkManifestInspector {
                     if (!entry.isDirectory) {
                         if (name == "AndroidManifest.xml") {
                             manifestFound = true
-                            val mBytes = zis.readNBytes(2 * 1024 * 1024)
+                            val mBytes = CertificateInspector.readStreamBounded(zis, 2 * 1024 * 1024)
                             // Extract both UTF-8 and UTF-16LE ASCII-printable substrings from binary AXML
                             val utf8Text = String(mBytes, Charsets.ISO_8859_1)
                             val utf16Text = String(mBytes, Charsets.UTF_16LE)

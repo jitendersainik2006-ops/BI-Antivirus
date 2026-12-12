@@ -8,8 +8,8 @@ from bi_antivirus.core.scanner import FileScanner
 from bi_antivirus.core.detector import ThreatDetector
 from bi_antivirus.database.history import HistoryDatabase
 
-FIXTURES_DIR = Path(r"D:\bit defender\bi_antivirus\tests\fixtures")
-TEST_HIST_DB = Path(r"D:\bit defender\data\test_scanner_history.db")
+FIXTURES_DIR = Path(__file__).resolve().parent / "fixtures"
+TEST_HIST_DB = Path(__file__).resolve().parent.parent.parent / "data" / "test_scanner_history.db"
 
 class TestFileScanner(unittest.TestCase):
 
@@ -53,7 +53,7 @@ class TestFileScanner(unittest.TestCase):
         is_excl_1 = self.scanner._is_excluded(Path(r"D:\test\sample.pdf"), [], excl_exts)
         self.assertTrue(is_excl_1)
 
-        is_excl_2 = self.scanner._is_excluded(Path(r"D:\bit defender\bi_antivirus\tests\fixtures\clean.txt"), excl_paths, [])
+        is_excl_2 = self.scanner._is_excluded(FIXTURES_DIR / "clean.txt", excl_paths, [])
         self.assertTrue(is_excl_2)
 
 if __name__ == "__main__":

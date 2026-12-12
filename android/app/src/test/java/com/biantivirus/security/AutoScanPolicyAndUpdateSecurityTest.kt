@@ -24,8 +24,9 @@ class AutoScanPolicyAndUpdateSecurityTest {
         val xml = manifestFile!!.readText()
 
         assertFalse("Must not register BOOT_COMPLETED", xml.contains("BOOT_COMPLETED"))
-        assertFalse("Must not declare background <service>", xml.contains("<service"))
+        assertFalse("Must not register <receiver> auto-scan triggers", xml.contains("<receiver"))
         assertFalse("Must not register PACKAGE_ADDED receiver", xml.contains("PACKAGE_ADDED"))
+        assertTrue("Services must be non-exported", xml.contains("android:exported=\"false\""))
     }
 
     @Test

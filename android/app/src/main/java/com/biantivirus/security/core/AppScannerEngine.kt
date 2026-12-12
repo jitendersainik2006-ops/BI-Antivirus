@@ -326,13 +326,15 @@ class AppScannerEngine(
 
         if (!isSystem && isDebuggable && !isTrustedStoreOrSystem) {
             matchedRules.add("UPDATE_SEC:DEBUGGABLE_APK")
-            verdict = ScanVerdict.SUSPICIOUS
-            threatName = "Security.DebuggableBuild"
-            threatFamily = "UpdateIntegrity"
-            severity = ThreatSeverity.MEDIUM
-            confidence = 60
-            suspiciousComponent = "AndroidManifest.xml (FLAG_DEBUGGABLE)"
-            reason = "Sideloaded application has FLAG_DEBUGGABLE enabled, which weakens runtime isolation."
+            if (verdict == ScanVerdict.CLEAN) {
+                verdict = ScanVerdict.SUSPICIOUS
+                threatName = "Security.DebuggableBuild"
+                threatFamily = "UpdateIntegrity"
+                severity = ThreatSeverity.MEDIUM
+                confidence = 60
+                suspiciousComponent = "AndroidManifest.xml (FLAG_DEBUGGABLE)"
+                reason = "Sideloaded application has FLAG_DEBUGGABLE enabled, which weakens runtime isolation."
+            }
         }
         if (!isSystem && targetSdk in 1..27) {
             matchedRules.add("UPDATE_SEC:OUTDATED_TARGET_SDK ($targetSdk)")
@@ -403,7 +405,9 @@ class AppScannerEngine(
                 inspectedComponents.add("Native Libraries ($nativeLibCount .so entries)")
             }
 
-            val certAudit = CertificateInspector.inspectApkSigningBlock(apkFile)
+            val certAudit = CertificateInspector.inspectApkSigningBlock(apkFile).let { v1 ->
+                if (v1.parsed) v1 else (extractSigningCertBytes(pkg)?.let { CertificateInspector.inspectX509Bytes(it) } ?: v1)
+            }
             if (certAudit.parsed && certAudit.findings.isNotEmpty() && !isTrustedStoreOrSystem) {
                 matchedRules.addAll(certAudit.findings)
                 evidence.add("X509_SUBJECT:${certAudit.subjectDn}")
@@ -588,14 +592,22 @@ class AppScannerEngine(
         }
     }
 
-    fun extractSigningCertSha256(pkg: PackageInfo): String {
+    private fun extractSigningCertBytes(pkg: PackageInfo): ByteArray? {
         return try {
-            val sigBytes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 pkg.signingInfo?.apkContentsSigners?.firstOrNull()?.toByteArray()
             } else {
                 @Suppress("DEPRECATION")
                 pkg.signatures?.firstOrNull()?.toByteArray()
-            } ?: return ""
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun extractSigningCertSha256(pkg: PackageInfo): String {
+        return try {
+            val sigBytes = extractSigningCertBytes(pkg) ?: return ""
             val digest = MessageDigest.getInstance("SHA-256").digest(sigBytes)
             digest.joinToString("") { "%02x".format(it) }
         } catch (_: Exception) {

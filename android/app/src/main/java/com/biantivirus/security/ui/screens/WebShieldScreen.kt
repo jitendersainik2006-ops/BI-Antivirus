@@ -26,6 +26,11 @@ import com.biantivirus.security.ui.theme.*
 @Composable
 fun WebShieldScreen(
     auditor: WebReputationAuditor,
+    vpnRunning: Boolean = false,
+    vpnBlockedCount: Int = 0,
+    vpnLastBlockedDomain: String? = null,
+    onToggleLocalVpn: () -> Unit = {},
+    onOpenQrScanner: () -> Unit = {},
     onBackClick: () -> Unit
 ) {
     var inputUrl by remember { mutableStateOf("") }
@@ -59,6 +64,71 @@ fun WebShieldScreen(
                     fontSize = 18.sp,
                     style = MaterialTheme.typography.titleMedium
                 )
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // Optional Local DNS-Only VPN Web Protection Card
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(BgCard)
+                    .border(1.dp, if (vpnRunning) StatusSafe else BorderSubtle, RoundedCornerShape(12.dp))
+                    .padding(16.dp)
+            ) {
+                Column {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Optional Local DNS Web Shield (VPN)",
+                            color = GoldAccent,
+                            fontSize = 14.sp,
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                        Text(
+                            text = if (vpnRunning) "ACTIVE" else "OFF",
+                            color = if (vpnRunning) StatusSafe else TextMuted,
+                            fontSize = 12.sp
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Uses Android's local VpnService to filter only DNS domain queries on your device (10.0.0.2/32). Never routes traffic through external servers and never inspects passwords or message contents.",
+                        color = TextSecondary,
+                        fontSize = 12.sp
+                    )
+                    if (vpnRunning || vpnBlockedCount > 0) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "Blocked malicious queries: $vpnBlockedCount" + (vpnLastBlockedDomain?.let { " (Last: $it)" } ?: ""),
+                            color = GoldAccent,
+                            fontSize = 11.sp
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Button(
+                            onClick = onToggleLocalVpn,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (vpnRunning) StatusDanger else GoldAccent,
+                                contentColor = if (vpnRunning) TextPrimary else BgDarkest
+                            ),
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            Text(if (vpnRunning) "Disconnect VPN" else "Enable Local DNS Shield", fontSize = 12.sp)
+                        }
+                        OutlinedButton(
+                            onClick = onOpenQrScanner,
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            Text("QR Link Scanner", color = GoldAccent, fontSize = 12.sp)
+                        }
+                    }
+                }
             }
 
             Spacer(modifier = Modifier.height(14.dp))

@@ -1,8 +1,8 @@
-# BI Antivirus Enterprise v1.1.0 — Windows Setup, User & Verification Guide
+# BI Antivirus Enterprise v2.7.3 — Windows Setup, User & Verification Guide
 
 **Black Intel Cyber Defense Platform**  
 **Canonical Location:** `D:\BI-Antivirus`  
-**Version:** v1.1.0 (Python 3.12 x64 / Windows 10 & 11)
+**Version:** v2.7.3 (Python 3.10–3.13 / Windows 10 & 11)
 
 ---
 
@@ -21,7 +21,7 @@
 
 ## 2. Windows Installation & Launch
 
-1. **Portable Package:** Extract `BI_Antivirus_Enterprise_v1.1.0_Portable.zip` to a folder on `D:`.
+1. **Portable Package:** Extract `BI_Antivirus_Windows_v2.7.3_Portable.zip` to a folder you control.
 2. **Environment Setup:** Run `setup_windows.bat` to verify Python 3.12, install `psutil`, and initialize `D:`-drive SQLite databases (`signatures.db`, `history.db`, `quarantine.db`).
 3. **Launchers:**
    - **Desktop GUI:** Double-click `Launch_BIAntivirus.vbs` (or run `run_gui.bat` / `python main.py`).
@@ -30,7 +30,7 @@
 
 ---
 
-## 3. Windows Security Features (v1.1.0)
+## 3. Windows Security Features (v2.7.3)
 
 1. **Quick Scan:** Scans critical user hotspots (Downloads, Desktop, Startup folders, User/System Temp, and test fixtures).
 2. **System Scan (`scan_full`):** Safely enumerates accessible fixed local drives (`DRIVE_FIXED`), user libraries, `ProgramData` startup, and `Windows\Temp`, reporting inaccessible/protected files honestly without silent skipping.
@@ -68,14 +68,14 @@
 
 ## 6. Build & Automated Testing
 
-- **Run Full Windows Test Suite (306 tests):**
+- **Run Full Windows Test Suite (358 tests; see current report for environment-dependent registry checks):**
   ```powershell
   cd "D:\BI-Antivirus"
   python run_tests.py
   ```
 - **Build Portable ZIP Package:**
   ```powershell
-  python scripts/package_portable_v110.py
+  python scripts/build_final_release_zip.py
   ```
-  Outputs to `build/staging_portable/BI_Antivirus_Enterprise_v1.1.0_Portable.zip`.
+  Outputs to `release/BI_Antivirus_Windows_v2.7.3_Portable.zip`.
 - **Installer (`installer_script.iss`):** Requires Inno Setup 6 (`ISCC.exe`) if compiling a new `.exe` setup binary.

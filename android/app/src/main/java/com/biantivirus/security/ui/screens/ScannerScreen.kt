@@ -115,7 +115,7 @@ fun ScannerScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Column {
+                            Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
                                 Text(
                                     text = "Device Application Inspection",
                                     color = TextPrimary,
@@ -143,11 +143,11 @@ fun ScannerScreen(
                                         strokeWidth = 2.dp
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Stop Scan", fontSize = 12.sp)
+                                    Text("Stop Scan", fontSize = 12.sp, maxLines = 1, softWrap = false)
                                 } else {
                                     Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Scan Apps", fontSize = 12.sp)
+                                    Text("Scan Apps", fontSize = 12.sp, maxLines = 1, softWrap = false)
                                 }
                             }
                         }
@@ -270,7 +270,7 @@ fun ScannerScreen(
                                                 modifier = Modifier.size(20.dp)
                                             )
                                             Spacer(modifier = Modifier.width(8.dp))
-                                            Column {
+                                            Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
                                                 Text(
                                                     text = app.appName,
                                                     color = TextPrimary,

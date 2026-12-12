@@ -80,6 +80,19 @@ object CertificateInspector {
         }
     }
 
+    internal fun readStreamBounded(input: java.io.InputStream, maxBytes: Int): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(16384)
+        var remaining = maxBytes
+        while (remaining > 0) {
+            val read = input.read(buf, 0, minOf(buf.size, remaining))
+            if (read <= 0) break
+            out.write(buf, 0, read)
+            remaining -= read
+        }
+        return out.toByteArray()
+    }
+
     fun inspectApkSigningBlock(apkFile: File): CertificateAuditInfo {
         if (!apkFile.exists() || !apkFile.canRead() || apkFile.length() > 250L * 1024L * 1024L) {
             return CertificateAuditInfo(parsed = false)
@@ -93,7 +106,7 @@ object CertificateInspector {
                         if (!entry.isDirectory && name.startsWith("META-INF/") &&
                             (name.endsWith(".RSA") || name.endsWith(".DSA") || name.endsWith(".EC"))
                         ) {
-                            val pkcs7Bytes = zis.readNBytes(256 * 1024)
+                            val pkcs7Bytes = readStreamBounded(zis, 256 * 1024)
                             val cms = CMSSignedData(pkcs7Bytes)
                             val certs = cms.certificates.getMatches(null)
                             val first = certs.firstOrNull() as? X509CertificateHolder

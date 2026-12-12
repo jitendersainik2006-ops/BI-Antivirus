@@ -53,7 +53,8 @@ enum class CurrentScreen {
     LICENSE,
     WEB_SHIELD,
     ROCKET_BOOST,
-    PERFORMANCE_CENTER
+    PERFORMANCE_CENTER,
+    QR_SCANNER
 }
 
 class MainActivity : ComponentActivity() {
@@ -61,6 +62,8 @@ class MainActivity : ComponentActivity() {
     private val app by lazy { application as BIAntivirusApp }
     private val postureAuditor by lazy { DevicePostureAuditor(this) }
     private val webAuditor by lazy { com.biantivirus.security.core.WebReputationAuditor(this) }
+    private val qrAnalyzer by lazy { com.biantivirus.security.core.QrThreatAnalyzer(webAuditor) }
+    private val usageAccessManager by lazy { com.biantivirus.security.core.UsageAccessManager(this) }
     private val performanceMonitor by lazy {
         com.biantivirus.security.core.DevicePerformanceMonitor(this, app.preferencesManager)
     }
@@ -82,6 +85,9 @@ class MainActivity : ComponentActivity() {
     private var permissionItems by mutableStateOf<List<com.biantivirus.security.core.PermissionAuditItem>>(emptyList())
     private var notificationGranted by mutableStateOf(true)
     private var notificationRequestedBefore by mutableStateOf(false)
+    private var cameraState by mutableStateOf(com.biantivirus.security.core.PermissionState.DENIED)
+    private var cameraRequestedBefore by mutableStateOf(false)
+    private var usageAccessReport by mutableStateOf<com.biantivirus.security.core.UsageAccessReport?>(null)
     private var uiTheme by mutableStateOf(com.biantivirus.security.storage.PreferencesManager.THEME_CLASSIC_BLACK_GOLD)
     private var uiAccent by mutableStateOf(com.biantivirus.security.storage.PreferencesManager.ACCENT_GOLD)
     private var uiAnimationsEnabled by mutableStateOf(true)
@@ -97,8 +103,28 @@ class MainActivity : ComponentActivity() {
         Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
     }
 
+    private val requestCameraLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        cameraRequestedBefore = true
+        refreshPermissions()
+        val msg = if (granted) {
+            "Camera access enabled for on-demand QR Security Scanner."
+        } else {
+            "Camera access denied. Other antivirus features remain active."
+        }
+        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+    }
+
+    private val vpnConsentLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == RESULT_OK) {
+            startLocalVpnService()
+        } else {
+            Toast.makeText(this, "Local VPN consent was declined. Web Shield remains in manual link-check mode.", Toast.LENGTH_SHORT).show()
+        }
+        refreshPermissions()
+    }
+
     private fun refreshPermissions() {
-        val shouldShow = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        val shouldShowNotif = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             shouldShowRequestPermissionRationale(android.Manifest.permission.POST_NOTIFICATIONS)
         } else {
             false
@@ -106,10 +132,25 @@ class MainActivity : ComponentActivity() {
         val notifState = com.biantivirus.security.core.PermissionHelper.getNotificationState(
             context = this,
             wasRequestedBefore = notificationRequestedBefore,
-            shouldShowRationale = shouldShow
+            shouldShowRationale = shouldShowNotif
         )
         notificationGranted = (notifState == com.biantivirus.security.core.PermissionState.GRANTED || notifState == com.biantivirus.security.core.PermissionState.NOT_REQUIRED)
-        permissionItems = com.biantivirus.security.core.PermissionHelper.buildPermissionItems(notifState)
+
+        val shouldShowCam = shouldShowRequestPermissionRationale(android.Manifest.permission.CAMERA)
+        cameraState = com.biantivirus.security.core.PermissionHelper.getCameraState(
+            context = this,
+            wasRequestedBefore = cameraRequestedBefore,
+            shouldShowRationale = shouldShowCam
+        )
+
+        val usageGranted = com.biantivirus.security.core.PermissionHelper.isUsageAccessGranted(this)
+        val vpnPrepared = com.biantivirus.security.core.PermissionHelper.isVpnPrepared(this)
+        permissionItems = com.biantivirus.security.core.PermissionHelper.buildPermissionItems(
+            notificationState = notifState,
+            cameraState = cameraState,
+            usageAccessGranted = usageGranted,
+            vpnPrepared = vpnPrepared
+        )
     }
 
     private fun requestNotificationPermissionIfNeeded() {
@@ -117,6 +158,36 @@ class MainActivity : ComponentActivity() {
             notificationRequestedBefore = true
             requestNotificationLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
         }
+    }
+
+    private fun requestCameraPermissionForQr() {
+        cameraRequestedBefore = true
+        requestCameraLauncher.launch(android.Manifest.permission.CAMERA)
+    }
+
+    private fun toggleLocalVpn() {
+        if (com.biantivirus.security.service.LocalWebVpnService.isRunning.value) {
+            val stopIntent = Intent(this, com.biantivirus.security.service.LocalWebVpnService::class.java).apply {
+                action = com.biantivirus.security.service.LocalWebVpnService.ACTION_STOP
+            }
+            startService(stopIntent)
+            refreshPermissions()
+        } else {
+            val prepareIntent = android.net.VpnService.prepare(this)
+            if (prepareIntent != null) {
+                vpnConsentLauncher.launch(prepareIntent)
+            } else {
+                startLocalVpnService()
+            }
+        }
+    }
+
+    private fun startLocalVpnService() {
+        val startIntent = Intent(this, com.biantivirus.security.service.LocalWebVpnService::class.java).apply {
+            action = com.biantivirus.security.service.LocalWebVpnService.ACTION_START
+        }
+        startService(startIntent)
+        refreshPermissions()
     }
 
     private var currentScreen by mutableStateOf(CurrentScreen.DASHBOARD)
@@ -261,7 +332,8 @@ class MainActivity : ComponentActivity() {
                         onSettingsClick = { navigateTo(CurrentScreen.SETTINGS) },
                         onWebShieldClick = { navigateTo(CurrentScreen.WEB_SHIELD) },
                         onRocketBoostClick = { navigateTo(CurrentScreen.ROCKET_BOOST) },
-                        onPerformanceCenterClick = { navigateTo(CurrentScreen.PERFORMANCE_CENTER) }
+                        onPerformanceCenterClick = { navigateTo(CurrentScreen.PERFORMANCE_CENTER) },
+                        onQrScannerClick = { navigateTo(CurrentScreen.QR_SCANNER) }
                     )
 
                     CurrentScreen.SCANNER -> ScannerScreen(
@@ -278,6 +350,11 @@ class MainActivity : ComponentActivity() {
                         onStopAppScanClick = {
                             app.appScannerEngine.cancelScan()
                             isAppScanning = false
+                            if (notificationGranted) {
+                                try {
+                                    com.biantivirus.security.service.ScanForegroundService.stopScanNotification(this)
+                                } catch (_: Exception) {}
+                            }
                         },
                         onReportFalsePositiveClick = { threat ->
                             app.appScannerEngine.reportFalsePositiveLocally(threat, "User-flagged false positive")
@@ -315,7 +392,18 @@ class MainActivity : ComponentActivity() {
                                 notificationsGranted = notificationGranted,
                                 highRiskAppsCount = report.highRiskAppsCount
                             ),
-                            offlineIntelMetadata = app.signatureDatabase.getCatalogMetadata()
+                            offlineIntelMetadata = app.signatureDatabase.getCatalogMetadata(),
+                            usageAccessReport = usageAccessReport,
+                            onAnalyzeUsageClick = {
+                                usageAccessReport = usageAccessManager.queryRecentAppActivity()
+                            },
+                            onOpenUsageSettingsClick = {
+                                try {
+                                    startActivity(com.biantivirus.security.core.PermissionHelper.createUsageAccessSettingsIntent())
+                                } catch (e: Exception) {
+                                    Toast.makeText(this, "Cannot open Usage Access settings: ${e.message}", Toast.LENGTH_SHORT).show()
+                                }
+                            }
                         )
                     }
 
@@ -356,8 +444,21 @@ class MainActivity : ComponentActivity() {
                         onBackClick = { navigateBack() },
                         permissionItems = permissionItems,
                         onRequestPermissionClick = { id ->
-                            if (id == "notifications") {
-                                requestNotificationPermissionIfNeeded()
+                            when (id) {
+                                "notifications" -> requestNotificationPermissionIfNeeded()
+                                "camera_qr" -> requestCameraPermissionForQr()
+                                "usage_access" -> {
+                                    try {
+                                        startActivity(com.biantivirus.security.core.PermissionHelper.createUsageAccessSettingsIntent())
+                                    } catch (e: Exception) {
+                                        Toast.makeText(this, "Cannot open Usage Access settings: ${e.message}", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                                "local_vpn" -> navigateTo(CurrentScreen.WEB_SHIELD)
+                                "oem_shield" -> {
+                                    oemStatus = app.oemBackgroundManager.getBackgroundStatus()
+                                    navigateTo(CurrentScreen.OEM_SHIELD)
+                                }
                             }
                         },
                         onOpenSystemSettingsClick = {
@@ -391,8 +492,32 @@ class MainActivity : ComponentActivity() {
                         )
                     }
 
-                    CurrentScreen.WEB_SHIELD -> WebShieldScreen(
-                        auditor = webAuditor,
+                    CurrentScreen.WEB_SHIELD -> {
+                        val vpnRunning by com.biantivirus.security.service.LocalWebVpnService.isRunning.collectAsState()
+                        val vpnBlockedCount by com.biantivirus.security.service.LocalWebVpnService.blockedDomainsCount.collectAsState()
+                        val vpnLastBlocked by com.biantivirus.security.service.LocalWebVpnService.lastBlockedDomain.collectAsState()
+                        WebShieldScreen(
+                            auditor = webAuditor,
+                            vpnRunning = vpnRunning,
+                            vpnBlockedCount = vpnBlockedCount,
+                            vpnLastBlockedDomain = vpnLastBlocked,
+                            onToggleLocalVpn = { toggleLocalVpn() },
+                            onOpenQrScanner = { navigateTo(CurrentScreen.QR_SCANNER) },
+                            onBackClick = { navigateBack() }
+                        )
+                    }
+
+                    CurrentScreen.QR_SCANNER -> QrScannerScreen(
+                        cameraState = cameraState,
+                        analyzer = qrAnalyzer,
+                        onRequestCameraPermission = { requestCameraPermissionForQr() },
+                        onOpenSettings = {
+                            try {
+                                startActivity(com.biantivirus.security.core.PermissionHelper.createAppSettingsIntent(packageName))
+                            } catch (e: Exception) {
+                                Toast.makeText(this, "Cannot open settings: ${e.message}", Toast.LENGTH_SHORT).show()
+                            }
+                        },
                         onBackClick = { navigateBack() }
                     )
 
@@ -505,11 +630,39 @@ class MainActivity : ComponentActivity() {
         app.licenseManager.recordScanPerformed(isDeepScan = false)
         licenseSummary = app.licenseManager.getStatusSummary()
 
+        if (notificationGranted) {
+            try {
+                com.biantivirus.security.service.ScanForegroundService.startScanNotification(
+                    this,
+                    "Inspecting installed apps..."
+                )
+            } catch (_: Exception) {}
+        }
+
         lifecycleScope.launch(Dispatchers.IO) {
             val results = app.appScannerEngine.scanAllApps(
                 includeSystemApps = false
             ) { progress ->
+                if (com.biantivirus.security.service.ScanForegroundService.cancelRequested.value) {
+                    app.appScannerEngine.cancelScan()
+                }
                 appScanProgress = progress
+                if (notificationGranted && progress.totalCount > 0) {
+                    val pct = (progress.scannedCount * 100) / progress.totalCount
+                    try {
+                        com.biantivirus.security.service.ScanForegroundService.updateProgress(
+                            this@MainActivity,
+                            pct,
+                            "Scanning ${progress.currentAppName} (${progress.scannedCount}/${progress.totalCount})"
+                        )
+                    } catch (_: Exception) {}
+                }
+            }
+
+            if (notificationGranted) {
+                try {
+                    com.biantivirus.security.service.ScanForegroundService.stopScanNotification(this@MainActivity)
+                } catch (_: Exception) {}
             }
 
             withContext(Dispatchers.Main) {

@@ -1,0 +1,6 @@
+BI ANTIVIRUS v2.7.3 - SHA-256 CHECKSUM MANIFEST
+Generated: 2026-12-12
+
+3cc74ec83fa8b6ec2564390eb7fee70305d5eb86d33818c09e2f2109a6ff8a85  BI_Antivirus_Android_v2.7.3.apk
+7cbcdb2801c09076976c16e9b1afc2e4562cfee505ae3b87781a33f9b87e8540  BI_Antivirus_Windows_v2.7.3_Setup.exe
+69ad22cd3ade7ac4c696d83c0b9f5e68b11d4e19cd835cc22143b2403bc6823c  BI_Antivirus_Windows_v2.7.3_Portable.zip
