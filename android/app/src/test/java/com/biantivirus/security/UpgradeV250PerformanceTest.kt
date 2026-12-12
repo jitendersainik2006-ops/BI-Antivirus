@@ -68,6 +68,19 @@ class UpgradeV250PerformanceTest {
     }
 
     @Test
+    fun `camera and notification request history persists`() {
+        val (ctx, prefs) = createInMemoryPrefs()
+        try {
+            prefs.hasRequestedCameraPermission = true
+            prefs.hasRequestedNotificationPermission = true
+            assertTrue(prefs.hasRequestedCameraPermission)
+            assertTrue(prefs.hasRequestedNotificationPermission)
+        } finally {
+            ctx.cacheDir.deleteRecursively()
+        }
+    }
+
+    @Test
     fun `classifyUsageLevel returns Good Normal High Unknown accurately`() {
         assertEquals("Good", DevicePerformanceMonitor.classifyUsageLevel(20.0))
         assertEquals("Normal", DevicePerformanceMonitor.classifyUsageLevel(65.0))
@@ -79,17 +92,27 @@ class UpgradeV250PerformanceTest {
     fun `cooling mode, battery saver, and optimizeNow work safely and persist`() {
         val (ctx, prefs) = createInMemoryPrefs()
         try {
-            val monitor = DevicePerformanceMonitor(ctx, prefs)
+            val pacing = mutableListOf<Long>()
+            val monitor = DevicePerformanceMonitor(ctx, prefs) { pacing += it }
+            assertEquals(0L, pacing.last())
             assertFalse(prefs.isCoolingModeEnabled())
             assertFalse(prefs.isBatterySaverEnabled())
 
             val coolMsg = monitor.setCoolingMode(true)
             assertTrue(prefs.isCoolingModeEnabled())
             assertTrue(coolMsg.contains("cannot control hardware fans"))
+            assertEquals(6L, pacing.last())
 
             val batMsg = monitor.setBatterySaverMode(true)
             assertTrue(prefs.isBatterySaverEnabled())
             assertTrue(batMsg.contains("Smart Battery Saver ON"))
+            assertEquals(12L, pacing.last())
+            monitor.setCoolingMode(false)
+            assertEquals(6L, pacing.last())
+            monitor.setBatterySaverMode(false)
+            assertEquals(0L, pacing.last())
+            monitor.setCoolingMode(true)
+            monitor.setBatterySaverMode(true)
 
             val tmpFile = File(ctx.cacheDir, "scan_scratch.tmp").apply { writeText("temp") }
             assertTrue(tmpFile.exists())

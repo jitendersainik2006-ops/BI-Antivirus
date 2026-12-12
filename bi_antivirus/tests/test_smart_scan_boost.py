@@ -8,21 +8,17 @@ Verifies:
 - RocketBoostDialog UI instantiation
 """
 
-import os
 import secrets
 import shutil
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from bi_antivirus.config import SCRATCH_DIR
 from bi_antivirus.core.detector import ThreatDetector
 from bi_antivirus.core.quarantine import QuarantineManager
 from bi_antivirus.core.smart_scan import SmartScanEngine
-
-if os.name == "nt":
-    import winreg
-else:
-    winreg = None
+from bi_antivirus.tests.fake_registry import FakeRegistry
 
 
 class TestSmartScanBoost(unittest.TestCase):
@@ -86,17 +82,14 @@ class TestSmartScanBoost(unittest.TestCase):
         self.assertTrue(personal.exists())
 
     def test_02_hkcu_startup_disable_and_undo_restore(self):
-        if os.name != "nt" or winreg is None:
-            self.skipTest("Windows registry test only")
-
+        registry = FakeRegistry()
         test_val_name = f"BI_Test_Startup_{secrets.token_hex(3)}"
         test_val_data = r"C:\Users\Public\AppData\Local\Temp\suspicious_helper.vbs"
         subkey = r"Software\Microsoft\Windows\CurrentVersion\Run"
+        with registry.CreateKeyEx(registry.HKEY_CURRENT_USER, subkey) as key:
+            registry.SetValueEx(key, test_val_name, 0, registry.REG_SZ, test_val_data)
 
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, subkey, 0, winreg.KEY_ALL_ACCESS) as key:
-            winreg.SetValueEx(key, test_val_name, 0, winreg.REG_SZ, test_val_data)
-
-        try:
+        with patch("bi_antivirus.core.smart_scan.winreg", registry):
             report = self.engine.run_smart_scan(
                 scan_dirs=[],
                 temp_dirs=[],
@@ -110,24 +103,93 @@ class TestSmartScanBoost(unittest.TestCase):
             boost_res = self.engine.apply_rocket_boost(matching, confirmed=True)
             self.assertTrue(boost_res["undo_available"])
 
-            # Verify removed from HKCU Run
-            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, subkey, 0, winreg.KEY_READ) as key:
+            # Verify the isolated HKCU value was removed.
+            with registry.OpenKey(registry.HKEY_CURRENT_USER, subkey) as key:
                 with self.assertRaises(FileNotFoundError):
-                    winreg.QueryValueEx(key, test_val_name)
+                    registry.QueryValueEx(key, test_val_name)
 
-            # Verify Undo restores it cleanly
+            # Undo restores the original value and is safe to repeat.
             undo_res = self.engine.restore_last_boost()
             self.assertTrue(undo_res["success"])
             self.assertEqual(undo_res["restored_count"], 1)
-            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, subkey, 0, winreg.KEY_READ) as key:
-                val, _ = winreg.QueryValueEx(key, test_val_name)
+            with registry.OpenKey(registry.HKEY_CURRENT_USER, subkey) as key:
+                val, kind = registry.QueryValueEx(key, test_val_name)
                 self.assertEqual(val, test_val_data)
-        finally:
-            try:
-                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, subkey, 0, winreg.KEY_ALL_ACCESS) as key:
-                    winreg.DeleteValue(key, test_val_name)
-            except Exception:
-                pass
+                self.assertEqual(kind, registry.REG_SZ)
+            self.assertFalse(self.engine.undo_path.exists())
+            self.assertFalse(self.engine.restore_last_boost()["success"])
+
+    def test_startup_scan_handles_missing_key_and_access_denied_without_mutation(self):
+        registry = FakeRegistry()
+        notes = []
+        with patch("bi_antivirus.core.smart_scan.winreg", registry):
+            self.assertEqual(self.engine._inspect_startup_items(notes), [])
+            self.assertEqual(notes, [])
+
+            subkey = r"Software\Microsoft\Windows\CurrentVersion\Run"
+            with registry.CreateKeyEx(registry.HKEY_CURRENT_USER, subkey) as key:
+                registry.SetValueEx(key, "TempScript", 0, registry.REG_SZ, r"C:\Temp\script.vbs")
+            registry.denied.add((registry.HKEY_CURRENT_USER, subkey))
+            report = self.engine.run_smart_scan(scan_dirs=[], temp_dirs=[], include_startup=True, include_vuln=False)
+            self.assertFalse(any(i.category == "STARTUP" for i in report.issues))
+            self.assertTrue(any("Access denied reading HKCU startup" in note for note in report.access_notes))
+            self.assertEqual(registry.values[(registry.HKEY_CURRENT_USER, subkey)]["TempScript"][0], r"C:\Temp\script.vbs")
+
+    def test_startup_disable_refuses_stale_value_and_preserves_failed_undo(self):
+        registry = FakeRegistry()
+        subkey = r"Software\Microsoft\Windows\CurrentVersion\Run"
+        with registry.CreateKeyEx(registry.HKEY_CURRENT_USER, subkey) as key:
+            registry.SetValueEx(key, "TempScript", 0, registry.REG_SZ, r"C:\Temp\old.vbs")
+        with patch("bi_antivirus.core.smart_scan.winreg", registry):
+            report = self.engine.run_smart_scan(scan_dirs=[], temp_dirs=[], include_startup=True, include_vuln=False)
+            issue = next(i for i in report.issues if i.category == "STARTUP")
+            with registry.OpenKey(registry.HKEY_CURRENT_USER, subkey, 0, registry.KEY_SET_VALUE) as key:
+                registry.SetValueEx(key, "TempScript", 0, registry.REG_SZ, r"C:\Temp\new.vbs")
+            result = self.engine.apply_rocket_boost([issue], confirmed=True)
+            self.assertEqual(result["fixed_count"], 0)
+            self.assertEqual(registry.values[(registry.HKEY_CURRENT_USER, subkey)]["TempScript"][0], r"C:\Temp\new.vbs")
+
+            self.engine.undo_path.write_text(
+                __import__("json").dumps({"timestamp": 1, "entries": [{
+                    "type": "HKCU_STARTUP", "subkey": subkey, "value_name": "TempScript",
+                    "value_data": r"C:\Temp\old.vbs", "value_type": registry.REG_SZ
+                }]}), encoding="utf-8"
+            )
+            registry.denied.add((registry.HKEY_CURRENT_USER, subkey))
+            restored = self.engine.restore_last_boost()
+            self.assertFalse(restored["success"])
+            self.assertTrue(self.engine.undo_path.exists())
+            self.assertEqual(registry.values[(registry.HKEY_CURRENT_USER, subkey)]["TempScript"][0], r"C:\Temp\new.vbs")
+
+    def test_startup_disable_reports_access_denied_and_restore_creates_missing_run_key(self):
+        registry = FakeRegistry()
+        subkey = r"Software\Microsoft\Windows\CurrentVersion\Run"
+        with registry.CreateKeyEx(registry.HKEY_CURRENT_USER, subkey) as key:
+            registry.SetValueEx(key, "TempScript", 0, registry.REG_SZ, r"C:\Temp\script.vbs")
+        with patch("bi_antivirus.core.smart_scan.winreg", registry):
+            report = self.engine.run_smart_scan(scan_dirs=[], temp_dirs=[], include_startup=True, include_vuln=False)
+            issue = next(i for i in report.issues if i.category == "STARTUP")
+            registry.denied.add((registry.HKEY_CURRENT_USER, subkey))
+            result = self.engine.apply_rocket_boost([issue], confirmed=True)
+            self.assertFalse(result["success"])
+            self.assertEqual(result["failed_count"], 1)
+            self.assertEqual(result["fixed_count"], 0)
+            self.assertIn("Access is denied", issue.resolution_note)
+            self.assertEqual(registry.values[(registry.HKEY_CURRENT_USER, subkey)]["TempScript"][0], r"C:\Temp\script.vbs")
+            self.assertFalse(self.engine.undo_path.exists())
+
+            # A restore can recreate a missing Run key, without needing all-access rights.
+            registry.denied.clear()
+            del registry.values[(registry.HKEY_CURRENT_USER, subkey)]
+            payload = {"timestamp": 1, "entries": [{
+                "type": "HKCU_STARTUP", "subkey": subkey, "value_name": "Recovered",
+                "value_data": r"C:\Temp\recovered.vbs", "value_type": registry.REG_SZ
+            }]}
+            import json
+            self.engine.undo_path.write_text(json.dumps(payload), encoding="utf-8")
+            restored = self.engine.restore_last_boost()
+            self.assertTrue(restored["success"], restored)
+            self.assertEqual(registry.values[(registry.HKEY_CURRENT_USER, subkey)]["Recovered"], (r"C:\Temp\recovered.vbs", registry.REG_SZ))
 
     def test_03_rocket_boost_dialog_ui_widgets(self):
         import tkinter as tk

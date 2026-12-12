@@ -40,7 +40,7 @@ class ProtectionView(tk.Frame):
 
         desc_lbl = tk.Label(
             header_frame,
-            text="Multi-layered defensive sentinels actively protecting files, web browsing, network traffic, and running processes.",
+            text="Review the live status of file monitoring and the available web, firewall, and process-analysis tools.",
             bg=THEME["bg_panel"],
             fg=THEME["text_secondary"],
             font=(THEME["font_family"], 10),
@@ -90,7 +90,7 @@ class ProtectionView(tk.Frame):
 
         rt_explain = tk.Label(
             left_col,
-            text="Automatically scans files as they are opened, downloaded, or copied to your system.",
+            text="Watches selected folders for new or changed files and checks them after writes finish.",
             bg=THEME["bg_panel"],
             fg=THEME["text_secondary"],
             font=(THEME["font_family"], 9),
@@ -230,7 +230,6 @@ class ProtectionView(tk.Frame):
             highlightthickness=1,
             relief="flat",
         )
-        self.url_entry.insert(0, "https://phishing-bank-update.test/login")
         self.url_entry.pack(fill="x", ipady=6, pady=(0, 8))
 
         btn_check = ttk.Button(right_col, text="Check Web Reputation", style="Primary.TButton", command=self._on_check_url)
@@ -298,8 +297,8 @@ class ProtectionView(tk.Frame):
                 fg=THEME["status_safe"] if u_act else THEME["text_muted"],
             )
             self.sentinel_rows["authenticode"].config(
-                text="● Authenticode WinTrust Verifier: ACTIVE (Kernel32/WinTrust)",
-                fg=THEME["status_safe"],
+                text="● Authenticode WinTrust checks: Available when a file is inspected",
+                fg=THEME["text_secondary"],
             )
 
         if hasattr(self, "firewall_view") and hasattr(self.firewall_view, "refresh_data"):
@@ -312,7 +311,11 @@ class ProtectionView(tk.Frame):
             self.engine.realtime_guard.stop()
         else:
             self.engine.realtime_guard.start()
+        settings = load_settings()
+        settings["realtime_protection_enabled"] = bool(self.engine.realtime_guard.is_running)
+        save_settings(settings)
         self.refresh_data()
+        self.engine._update_system_status()
 
     def _on_add_folder(self) -> None:
         new_dir = filedialog.askdirectory(title="Select Folder to Monitor in Real-Time")
@@ -353,8 +356,18 @@ class ProtectionView(tk.Frame):
                 fg=THEME["text_primary"],
             )
         else:
-            self.web_result_title.config(text="✓ CLEAN: Destination Verified", fg=THEME["status_safe"])
+            verdict = str(res.get("verdict", "UNKNOWN")).upper()
+            reason = str(res.get("reason", "No reliable offline verdict is available."))
+            score = res.get("risk_score", "Unknown")
+            if verdict == "SUSPICIOUS":
+                title, color = "⚠️ SUSPICIOUS URL PATTERN", THEME["status_warning"]
+            elif verdict == "SAFE":
+                title, color = "NO KNOWN OFFLINE INDICATORS", THEME["status_safe"]
+                reason += " This offline result does not verify the destination or guarantee safety."
+            else:
+                title, color = "UNKNOWN URL STATUS", THEME["status_warning"]
+            self.web_result_title.config(text=title, fg=color)
             self.web_result_details.config(
-                text=f"No threat indicators found in local reputation database.\nRisk Score: {res.get('risk_score', 0)}/100",
+                text=f"Verdict: {verdict}\nReason: {reason}\nOffline risk score: {score}/100",
                 fg=THEME["text_secondary"],
             )

@@ -359,7 +359,7 @@ class FirstRunWizard(tk.Toplevel):
         r1.pack(anchor="w")
         p1_desc = tk.Label(
             p1,
-            text="Balanced protection against malware, phishing, and ransomware with zero false alarms and maximum battery life.",
+            text="Balanced malware and phishing checks with configurable scan pacing. Heuristic alerts can need review; lower background load may reduce BI Antivirus activity but cannot guarantee battery-life gains.",
             bg=THEME["bg_card"],
             fg=THEME["text_secondary"],
             font=(THEME["font_family"], 8),

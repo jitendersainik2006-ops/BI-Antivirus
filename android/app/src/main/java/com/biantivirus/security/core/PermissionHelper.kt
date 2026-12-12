@@ -89,6 +89,13 @@ object PermissionHelper {
         return evaluateRuntimePermissionState(granted, wasRequestedBefore, shouldShowRationale)
     }
 
+    fun getDeclaredPermissionState(context: Context, permission: String): PermissionState =
+        if (ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED) {
+            PermissionState.GRANTED
+        } else {
+            PermissionState.DENIED
+        }
+
     fun isUsageAccessGranted(context: Context): Boolean {
         return try {
             val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
@@ -112,20 +119,15 @@ object PermissionHelper {
         }
     }
 
-    fun buildPermissionItems(notificationState: PermissionState): List<PermissionAuditItem> {
-        return buildPermissionItems(
-            notificationState = notificationState,
-            cameraState = PermissionState.DENIED,
-            usageAccessGranted = false,
-            vpnPrepared = false
-        )
-    }
-
     fun buildPermissionItems(
         notificationState: PermissionState,
         cameraState: PermissionState,
         usageAccessGranted: Boolean,
-        vpnPrepared: Boolean
+        vpnPrepared: Boolean,
+        networkPermissionsState: PermissionState = PermissionState.NOT_REQUIRED,
+        installedAppsVisibilityState: PermissionState = PermissionState.NOT_REQUIRED,
+        deletePackagesPermissionState: PermissionState = PermissionState.NOT_REQUIRED,
+        foregroundServicePermissionsState: PermissionState = PermissionState.NOT_REQUIRED
     ): List<PermissionAuditItem> {
         return listOf(
             // Category 1 — Normal / Install-Time Permissions
@@ -134,7 +136,7 @@ object PermissionHelper {
                 title = "INTERNET & ACCESS_NETWORK_STATE",
                 explanation = "Install-time permissions used only when you manually check signed threat-intel updates or use local DNS forwarding in Web Shield. Offline scanning works without internet.",
                 featureUsedBy = "Signed Threat Intel Updates & Local Web Shield",
-                state = PermissionState.GRANTED,
+                state = networkPermissionsState,
                 canRequestRuntime = false,
                 category = PermissionCategory.NORMAL_INSTALL_TIME
             ),
@@ -165,16 +167,16 @@ object PermissionHelper {
                 title = "QUERY_ALL_PACKAGES (Manifest Visibility)",
                 explanation = "Declared in AndroidManifest so BI Antivirus can inspect installed app metadata, permissions, and signing certificates when you tap Scan Apps. Not a runtime popup.",
                 featureUsedBy = "App Security & Privacy Audit",
-                state = PermissionState.GRANTED,
+                state = installedAppsVisibilityState,
                 canRequestRuntime = false,
                 category = PermissionCategory.SPECIAL_ACCESS
             ),
             PermissionAuditItem(
                 id = "saf_storage",
                 title = "SAF Storage Access (ACTION_OPEN_DOCUMENT)",
-                explanation = "On-demand Android file picker. BI Antivirus only inspects files or folders you explicitly select. Broad MANAGE_EXTERNAL_STORAGE is NOT requested.",
+                explanation = "No standing storage permission is required. Android grants access per selected file or folder; broad MANAGE_EXTERNAL_STORAGE is not requested.",
                 featureUsedBy = "File & Folder Scan",
-                state = PermissionState.GRANTED,
+                state = PermissionState.NOT_REQUIRED,
                 canRequestRuntime = false,
                 category = PermissionCategory.SPECIAL_ACCESS
             ),
@@ -193,7 +195,7 @@ object PermissionHelper {
                 title = "REQUEST_DELETE_PACKAGES",
                 explanation = "Opens Android's system uninstall confirmation dialog only when you tap Uninstall on a flagged app.",
                 featureUsedBy = "App Threat Remediation",
-                state = PermissionState.GRANTED,
+                state = deletePackagesPermissionState,
                 canRequestRuntime = false,
                 category = PermissionCategory.SPECIAL_ACCESS
             ),
@@ -213,7 +215,7 @@ object PermissionHelper {
                 title = "Foreground Scan Service (FOREGROUND_SERVICE_DATA_SYNC)",
                 explanation = "Allows a scan you manually started to continue with a persistent progress notification and Cancel button if you switch apps. Never auto-starts scans.",
                 featureUsedBy = "User-Initiated Background Scan",
-                state = PermissionState.GRANTED,
+                state = foregroundServicePermissionsState,
                 canRequestRuntime = false,
                 category = PermissionCategory.OPTIONAL_FEATURE
             ),

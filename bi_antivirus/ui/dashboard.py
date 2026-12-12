@@ -241,6 +241,9 @@ class AntivirusDashboard(tk.Tk):
 
         self.engine.on_status_changed = _on_status_change
         self.engine.on_threat_found = _on_threat_found
+        # initialize() runs before widgets/callbacks are attached; synchronize the
+        # badge now so disabled or failed real-time protection is not shown as safe.
+        self._update_status_badge(self.engine.system_status)
 
     def _update_status_badge(self, status: str) -> None:
         if status == "PROTECTED":

@@ -5,6 +5,11 @@ cd /d "%~dp0"
 :: BI Antivirus Enterprise - Windows Desktop Launcher
 :: Black Intel Cyber Defense Platform
 
+if exist "%~dp0python_runtime\pythonw.exe" (
+    start "" "%~dp0python_runtime\pythonw.exe" "%~dp0main.py" --gui
+    exit /b
+)
+
 set "PY_EXE="
 if exist "%LOCALAPPDATA%\Programs\Python\Python314\pythonw.exe" set "PY_EXE=%LOCALAPPDATA%\Programs\Python\Python314\pythonw.exe"
 if not defined PY_EXE if exist "%LOCALAPPDATA%\Programs\Python\Python312\pythonw.exe" set "PY_EXE=%LOCALAPPDATA%\Programs\Python\Python312\pythonw.exe"

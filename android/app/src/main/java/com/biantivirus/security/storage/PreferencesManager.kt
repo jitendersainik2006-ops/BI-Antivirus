@@ -10,6 +10,8 @@ class PreferencesManager(context: Context) {
     companion object {
         private const val PREFS_NAME = "bi_antivirus_preferences"
         private const val KEY_FIRST_RUN_COMPLETED = "first_run_completed"
+        private const val KEY_NOTIFICATION_PERMISSION_REQUESTED = "notification_permission_requested"
+        private const val KEY_CAMERA_PERMISSION_REQUESTED = "camera_permission_requested"
         private const val KEY_HEURISTIC_ENABLED = "heuristic_enabled"
         private const val KEY_ENTROPY_THRESHOLD = "entropy_threshold"
         private const val KEY_AUTO_QUARANTINE = "auto_quarantine"
@@ -33,6 +35,14 @@ class PreferencesManager(context: Context) {
     var isFirstRunCompleted: Boolean
         get() = prefs.getBoolean(KEY_FIRST_RUN_COMPLETED, false)
         set(value) = prefs.edit().putBoolean(KEY_FIRST_RUN_COMPLETED, value).apply()
+
+    var hasRequestedNotificationPermission: Boolean
+        get() = prefs.getBoolean(KEY_NOTIFICATION_PERMISSION_REQUESTED, false)
+        set(value) = prefs.edit().putBoolean(KEY_NOTIFICATION_PERMISSION_REQUESTED, value).apply()
+
+    var hasRequestedCameraPermission: Boolean
+        get() = prefs.getBoolean(KEY_CAMERA_PERMISSION_REQUESTED, false)
+        set(value) = prefs.edit().putBoolean(KEY_CAMERA_PERMISSION_REQUESTED, value).apply()
 
     var isHeuristicEnabled: Boolean
         get() = prefs.getBoolean(KEY_HEURISTIC_ENABLED, true)

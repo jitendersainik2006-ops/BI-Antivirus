@@ -202,7 +202,7 @@ class AntivirusEngine:
         self.etw_probe = ETWTelemetryProbe(check_registry_on_init=False)
 
         # Live Status
-        self.system_status = "PROTECTED"
+        self.system_status = "STARTING"
         self.active_scan_thread: Optional[threading.Thread] = None
 
         # Callbacks for UI updates

@@ -65,7 +65,10 @@ class MainActivity : ComponentActivity() {
     private val qrAnalyzer by lazy { com.biantivirus.security.core.QrThreatAnalyzer(webAuditor) }
     private val usageAccessManager by lazy { com.biantivirus.security.core.UsageAccessManager(this) }
     private val performanceMonitor by lazy {
-        com.biantivirus.security.core.DevicePerformanceMonitor(this, app.preferencesManager)
+        com.biantivirus.security.core.DevicePerformanceMonitor(this, app.preferencesManager) { delayMs ->
+            app.scannerEngine.resourceThrottleMs = delayMs
+            app.appScannerEngine.resourceThrottleMs = delayMs
+        }
     }
     private val smartScanEngine by lazy {
         com.biantivirus.security.core.SmartScanEngine(
@@ -94,6 +97,7 @@ class MainActivity : ComponentActivity() {
 
     private val requestNotificationLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         notificationRequestedBefore = true
+        app.preferencesManager.hasRequestedNotificationPermission = true
         refreshPermissions()
         val msg = if (granted) {
             "Scan progress notifications enabled."
@@ -105,6 +109,7 @@ class MainActivity : ComponentActivity() {
 
     private val requestCameraLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         cameraRequestedBefore = true
+        app.preferencesManager.hasRequestedCameraPermission = true
         refreshPermissions()
         val msg = if (granted) {
             "Camera access enabled for on-demand QR Security Scanner."
@@ -149,19 +154,31 @@ class MainActivity : ComponentActivity() {
             notificationState = notifState,
             cameraState = cameraState,
             usageAccessGranted = usageGranted,
-            vpnPrepared = vpnPrepared
+            vpnPrepared = vpnPrepared,
+            networkPermissionsState = if (listOf(
+                android.Manifest.permission.INTERNET,
+                android.Manifest.permission.ACCESS_NETWORK_STATE
+            ).all { com.biantivirus.security.core.PermissionHelper.getDeclaredPermissionState(this, it) == com.biantivirus.security.core.PermissionState.GRANTED }) com.biantivirus.security.core.PermissionState.GRANTED else com.biantivirus.security.core.PermissionState.DENIED,
+            installedAppsVisibilityState = com.biantivirus.security.core.PermissionHelper.getDeclaredPermissionState(this, android.Manifest.permission.QUERY_ALL_PACKAGES),
+            deletePackagesPermissionState = com.biantivirus.security.core.PermissionHelper.getDeclaredPermissionState(this, android.Manifest.permission.REQUEST_DELETE_PACKAGES),
+            foregroundServicePermissionsState = if (listOf(
+                android.Manifest.permission.FOREGROUND_SERVICE,
+                android.Manifest.permission.FOREGROUND_SERVICE_DATA_SYNC
+            ).all { com.biantivirus.security.core.PermissionHelper.getDeclaredPermissionState(this, it) == com.biantivirus.security.core.PermissionState.GRANTED }) com.biantivirus.security.core.PermissionState.GRANTED else com.biantivirus.security.core.PermissionState.DENIED
         )
     }
 
     private fun requestNotificationPermissionIfNeeded() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             notificationRequestedBefore = true
+            app.preferencesManager.hasRequestedNotificationPermission = true
             requestNotificationLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
         }
     }
 
     private fun requestCameraPermissionForQr() {
         cameraRequestedBefore = true
+        app.preferencesManager.hasRequestedCameraPermission = true
         requestCameraLauncher.launch(android.Manifest.permission.CAMERA)
     }
 
@@ -253,6 +270,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        notificationRequestedBefore = app.preferencesManager.hasRequestedNotificationPermission
+        cameraRequestedBefore = app.preferencesManager.hasRequestedCameraPermission
 
         // Pre-load active quarantine items & permissions
         quarantineRecords = app.quarantineManager.getActiveQuarantinedItems()

@@ -16,6 +16,7 @@ from bi_antivirus.core.device_performance import (
     DevicePerformanceMonitor,
     classify_usage_level,
 )
+from bi_antivirus.core.scanner import FileScanner
 from bi_antivirus.ui.views.performance_center_view import PerformanceCenterDialog
 
 
@@ -27,7 +28,7 @@ class TestV250PerformanceCenter(unittest.TestCase):
         shutil.rmtree(self.tmp_dir, ignore_errors=True)
 
     def test_version_and_default_settings(self):
-        self.assertEqual(APP_VERSION, "2.7.3")
+        self.assertEqual(APP_VERSION, "2.7.5")
         self.assertFalse(DEFAULT_SETTINGS["smart_cooling_enabled"])
         self.assertFalse(DEFAULT_SETTINGS["smart_battery_saver_enabled"])
 
@@ -95,6 +96,30 @@ class TestV250PerformanceCenter(unittest.TestCase):
             self.assertIn("Desktop", snap.battery.status_label)
             self.assertTrue(snap.high_cpu_warning)
             self.assertEqual(snap.cpu_level, "High")
+
+    def test_unavailable_cpu_and_ram_are_not_reported_as_zero(self):
+        mon = DevicePerformanceMonitor()
+        with patch.object(mon, "get_cpu_usage_percent", return_value=None), \
+             patch.object(mon, "get_ram_status", return_value=None):
+            snap = mon.get_snapshot()
+        self.assertIsNone(snap.cpu_percent)
+        self.assertEqual(snap.cpu_level, "Unknown")
+        self.assertIsNone(snap.ram_percent)
+        self.assertEqual(snap.ram_level, "Unknown")
+        self.assertIsNone(snap.ram_total_mb)
+
+    def test_scanner_applies_performance_center_pacing(self):
+        detector = MagicMock()
+        detector.sig_db.get_stats.return_value = {"version": "test"}
+        detector.analyze_file.return_value = {"is_threat": False, "error": None, "file_path": ""}
+        scanner = FileScanner(detector=detector, history_db=MagicMock(), settings={"scan_archive_contents": False})
+        scanner.resource_throttle_ms = 6
+        target = self.tmp_dir / "sample.txt"
+        target.write_text("sample", encoding="utf-8")
+        with patch("bi_antivirus.core.scanner.time.sleep") as sleep:
+            result = scanner.scan_path(target)
+        self.assertEqual(result["files_scanned"], 1)
+        sleep.assert_any_call(0.006)
 
     def test_performance_center_dialog_ui(self):
         root = tk.Tk()

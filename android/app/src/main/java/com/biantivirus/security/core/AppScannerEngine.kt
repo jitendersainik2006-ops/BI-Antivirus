@@ -77,6 +77,9 @@ class AppScannerEngine(
     private val installerLookup: ((String) -> String?)? = null
 ) {
 
+    @Volatile
+    var resourceThrottleMs: Long = 0L
+
     private val DANGEROUS_PERMISSIONS = setOf(
         "android.permission.BIND_ACCESSIBILITY_SERVICE",
         "android.permission.SYSTEM_ALERT_WINDOW",
@@ -164,6 +167,15 @@ class AppScannerEngine(
             }
             if (Thread.currentThread().isInterrupted || cancelRequested.get()) {
                 break
+            }
+            val delayMs = resourceThrottleMs.coerceIn(0L, 1000L)
+            if (delayMs > 0L) {
+                try {
+                    Thread.sleep(delayMs)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    break
+                }
             }
             val appInfo = pkg.applicationInfo ?: continue
             val appName = try {

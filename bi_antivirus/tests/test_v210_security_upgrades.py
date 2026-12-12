@@ -7,6 +7,7 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest.mock import MagicMock
 
 from bi_antivirus.core.detector import ThreatDetector
 from bi_antivirus.core.quarantine import QuarantineManager
@@ -16,6 +17,7 @@ from bi_antivirus.database.history import HistoryDatabase
 from bi_antivirus.database.signatures import SignatureDatabase
 from bi_antivirus.monitors.realtime import RealTimeGuard
 from bi_antivirus.monitors.web_protection import WebProtection
+from bi_antivirus.ui.views.protection_view import ProtectionView
 
 
 class TestV210SecurityUpgrades(unittest.TestCase):
@@ -65,6 +67,30 @@ class TestV210SecurityUpgrades(unittest.TestCase):
         safe = wp.check_url("https://example.org/docs")
         self.assertEqual(safe["verdict"], "SAFE")
         self.assertIn("offline check only", safe["reason"].lower())
+
+    def test_protection_view_does_not_claim_url_is_verified(self):
+        view = object.__new__(ProtectionView)
+        view.url_entry = MagicMock()
+        view.url_entry.get.return_value = "https://example.test/path"
+        view.web_result_title = MagicMock()
+        view.web_result_details = MagicMock()
+        view.engine = MagicMock()
+        view.engine.web_shield.check_url.return_value = {
+            "is_threat": False, "verdict": "SUSPICIOUS", "reason": "Pattern match", "risk_score": 45
+        }
+        view._on_check_url()
+        title = view.web_result_title.config.call_args.kwargs["text"]
+        self.assertIn("SUSPICIOUS", title)
+        self.assertNotIn("CLEAN", title)
+
+        view.engine.web_shield.check_url.return_value = {
+            "is_threat": False, "verdict": "SAFE", "reason": "Offline check only", "risk_score": 0
+        }
+        view._on_check_url()
+        title = view.web_result_title.config.call_args.kwargs["text"]
+        details = view.web_result_details.config.call_args.kwargs["text"]
+        self.assertIn("NO KNOWN OFFLINE INDICATORS", title)
+        self.assertIn("does not verify the destination", details)
 
     def test_security_health_center_summary(self):
         rt = RealTimeGuard(detector=self.detector, quarantine_mgr=self.quarantine, history_db=self.hist_db)

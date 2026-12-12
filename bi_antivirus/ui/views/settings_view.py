@@ -809,12 +809,14 @@ class SettingsView(tk.Frame):
 
     def _refresh_context_menu_status(self) -> None:
         try:
-            from bi_antivirus.core.context_menu import is_context_menu_registered
-            reg = is_context_menu_registered()
-            if reg:
+            from bi_antivirus.core.context_menu import get_context_menu_status
+            status = get_context_menu_status()
+            if status["status"] == "REGISTERED":
                 self.ctx_status_lbl.config(text="Context Menu: REGISTERED (HKCU Active)", fg=THEME["status_safe"])
-            else:
+            elif status["status"] == "NOT_REGISTERED":
                 self.ctx_status_lbl.config(text="Context Menu: Not Registered", fg=THEME["text_muted"])
+            else:
+                self.ctx_status_lbl.config(text="Context Menu: Status Unavailable (Registry Access Denied)", fg=THEME["status_warning"])
         except Exception:
             self.ctx_status_lbl.config(text="Context Menu: Unavailable", fg=THEME["text_muted"])
 

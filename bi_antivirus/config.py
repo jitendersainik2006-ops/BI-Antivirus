@@ -86,7 +86,7 @@ if SIGNATURES_DB_PATH != _BUNDLED_SIG_DB and _BUNDLED_SIG_DB.exists() and not SI
 # Application Meta
 APP_NAME = "BI Antivirus"
 APP_SUBTITLE = "Black Intel Cyber Defense Platform"
-APP_VERSION = "2.7.3"
+APP_VERSION = "2.7.5"
 ENGINE_VERSION = "2026.11-RELEASE"
 SIGNATURE_DB_VERSION = "2026.11.02.1"
 

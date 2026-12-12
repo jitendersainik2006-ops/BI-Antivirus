@@ -3,6 +3,10 @@ Test Suite: File Scanner and Scan History Recording
 """
 
 import unittest
+import tempfile
+import threading
+import time
+from unittest.mock import patch
 from pathlib import Path
 from bi_antivirus.core.scanner import FileScanner
 from bi_antivirus.core.detector import ThreatDetector
@@ -55,6 +59,64 @@ class TestFileScanner(unittest.TestCase):
 
         is_excl_2 = self.scanner._is_excluded(FIXTURES_DIR / "clean.txt", excl_paths, [])
         self.assertTrue(is_excl_2)
+
+    def test_pause_and_resume_hold_scan_between_files(self):
+        started = threading.Event()
+        release = threading.Event()
+        results = []
+        calls = []
+        def analyze(path):
+            calls.append(path)
+            if len(calls) == 1:
+                started.set()
+                release.wait(5)
+            return {"is_threat": False, "error": None, "file_path": str(path)}
+
+        with tempfile.TemporaryDirectory(prefix="bi_scan_pause_") as tmp:
+            target = Path(tmp)
+            (target / "a.txt").write_text("a", encoding="utf-8")
+            (target / "b.txt").write_text("b", encoding="utf-8")
+            with patch.object(self.detector, "analyze_file", side_effect=analyze):
+                worker = threading.Thread(target=lambda: results.append(self.scanner.scan_path(target)), daemon=True)
+                worker.start()
+                self.assertTrue(started.wait(5), "scanner never reached first file")
+                self.scanner.pause_scan()
+                release.set()
+                time.sleep(0.1)
+                self.assertEqual(len(calls), 1, "scanner should wait before the second file while paused")
+                self.scanner.resume_scan()
+                worker.join(5)
+                self.assertFalse(worker.is_alive(), "scanner did not finish after resume")
+        self.assertEqual(results[0]["status"], "COMPLETED")
+        self.assertEqual(results[0]["files_scanned"], 2)
+
+    def test_cancel_stops_before_next_file(self):
+        started = threading.Event()
+        release = threading.Event()
+        results = []
+        calls = []
+        def analyze(path):
+            calls.append(path)
+            if len(calls) == 1:
+                started.set()
+                release.wait(5)
+            return {"is_threat": False, "error": None, "file_path": str(path)}
+
+        with tempfile.TemporaryDirectory(prefix="bi_scan_cancel_") as tmp:
+            target = Path(tmp)
+            (target / "a.txt").write_text("a", encoding="utf-8")
+            (target / "b.txt").write_text("b", encoding="utf-8")
+            with patch.object(self.detector, "analyze_file", side_effect=analyze):
+                worker = threading.Thread(target=lambda: results.append(self.scanner.scan_path(target)), daemon=True)
+                worker.start()
+                self.assertTrue(started.wait(5), "scanner never reached first file")
+                self.scanner.cancel_scan()
+                release.set()
+                worker.join(5)
+                self.assertFalse(worker.is_alive(), "scanner did not stop after cancellation")
+        self.assertEqual(results[0]["status"], "CANCELLED")
+        self.assertEqual(results[0]["files_scanned"], 1)
+        self.assertEqual(len(calls), 1)
 
 if __name__ == "__main__":
     unittest.main()

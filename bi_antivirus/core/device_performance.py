@@ -81,16 +81,16 @@ class BatteryStatusInfo:
 
 @dataclass
 class DevicePerformanceSnapshot:
-    cpu_percent: float
+    cpu_percent: Optional[float]
     cpu_level: str
     high_cpu_warning: bool
     cpu_temperature_c: Optional[float]
     temperature_note: str
-    ram_percent: float
+    ram_percent: Optional[float]
     ram_level: str
-    ram_used_mb: float
-    ram_total_mb: float
-    ram_available_mb: float
+    ram_used_mb: Optional[float]
+    ram_total_mb: Optional[float]
+    ram_available_mb: Optional[float]
     battery: BatteryStatusInfo
     cooling_mode_enabled: bool
     battery_saver_enabled: bool
@@ -134,17 +134,17 @@ class DevicePerformanceMonitor:
         except Exception:
             return None
 
-    def get_cpu_usage_percent(self) -> float:
+    def get_cpu_usage_percent(self) -> Optional[float]:
         """Measure actual OS-wide CPU utilization via Win32 GetSystemTimes."""
         t1 = self._read_system_times()
         if t1 is None:
-            return 0.0
+            return None
         if self._prev_idle is None:
             self._prev_idle, self._prev_kernel, self._prev_user = t1
             time.sleep(0.12)
             t2 = self._read_system_times()
             if t2 is None:
-                return 0.0
+                return None
         else:
             t2 = t1
 
@@ -155,7 +155,7 @@ class DevicePerformanceMonitor:
 
         total = kernel_delta + user_delta
         if total <= 0:
-            return 0.0
+            return None
         busy = max(0, total - idle_delta)
         pct = min(100.0, max(0.0, (busy / float(total)) * 100.0))
         return round(pct, 1)
@@ -167,15 +167,15 @@ class DevicePerformanceMonitor:
         """
         return None
 
-    def get_ram_status(self) -> Dict[str, float]:
+    def get_ram_status(self) -> Optional[Dict[str, float]]:
         """Measure physical RAM usage via Win32 GlobalMemoryStatusEx."""
         if sys.platform != "win32":
-            return {"percent": 0.0, "total_mb": 0.0, "used_mb": 0.0, "available_mb": 0.0}
+            return None
         try:
             mem = _MEMORYSTATUSEX()
             mem.dwLength = ctypes.sizeof(_MEMORYSTATUSEX)
             if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(mem)):
-                return {"percent": 0.0, "total_mb": 0.0, "used_mb": 0.0, "available_mb": 0.0}
+                return None
             total_mb = round(mem.ullTotalPhys / (1024.0 * 1024.0), 1)
             avail_mb = round(mem.ullAvailPhys / (1024.0 * 1024.0), 1)
             used_mb = round(max(0.0, total_mb - avail_mb), 1)
@@ -187,7 +187,7 @@ class DevicePerformanceMonitor:
                 "available_mb": avail_mb,
             }
         except Exception:
-            return {"percent": 0.0, "total_mb": 0.0, "used_mb": 0.0, "available_mb": 0.0}
+            return None
 
     def get_battery_status(self) -> BatteryStatusInfo:
         """Read Windows battery status via Win32 GetSystemPowerStatus."""
@@ -313,21 +313,22 @@ class DevicePerformanceMonitor:
         battery = self.get_battery_status()
         cooling = self.is_cooling_mode_enabled()
         saver = self.is_battery_saver_enabled()
+        ram_percent = ram.get("percent") if ram else None
         return DevicePerformanceSnapshot(
             cpu_percent=cpu_pct,
             cpu_level=classify_usage_level(cpu_pct),
-            high_cpu_warning=cpu_pct >= self.HIGH_CPU_THRESHOLD,
+            high_cpu_warning=cpu_pct is not None and cpu_pct >= self.HIGH_CPU_THRESHOLD,
             cpu_temperature_c=temp_c,
             temperature_note=(
                 f"{temp_c:.1f} °C"
                 if temp_c is not None
                 else "Unavailable (hardware thermal sensor restricted)"
             ),
-            ram_percent=ram["percent"],
-            ram_level=classify_usage_level(ram["percent"]),
-            ram_used_mb=ram["used_mb"],
-            ram_total_mb=ram["total_mb"],
-            ram_available_mb=ram["available_mb"],
+            ram_percent=ram_percent,
+            ram_level=classify_usage_level(ram_percent),
+            ram_used_mb=ram.get("used_mb") if ram else None,
+            ram_total_mb=ram.get("total_mb") if ram else None,
+            ram_available_mb=ram.get("available_mb") if ram else None,
             battery=battery,
             cooling_mode_enabled=cooling,
             battery_saver_enabled=saver,
@@ -372,12 +373,14 @@ class DevicePerformanceMonitor:
         )
 
         after = self.get_snapshot()
+        def fmt(value: Optional[float]) -> str:
+            return f"{value:.1f}%" if value is not None else "Unavailable"
         return {
             "before": before.to_dict(),
             "after": after.to_dict(),
             "actions_taken": actions,
             "summary": (
-                f"Optimization complete: CPU {before.cpu_percent:.1f}% -> {after.cpu_percent:.1f}%, "
-                f"RAM {before.ram_percent:.1f}% -> {after.ram_percent:.1f}%."
+                f"Optimization complete: CPU {fmt(before.cpu_percent)} -> {fmt(after.cpu_percent)}, "
+                f"RAM {fmt(before.ram_percent)} -> {fmt(after.ram_percent)}."
             ),
         }

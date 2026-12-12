@@ -18,6 +18,9 @@ class ScannerEngine(
     private val historyDb: ScanHistoryDatabase? = null
 ) {
 
+    @Volatile
+    var resourceThrottleMs: Long = 0L
+
     // Duplicate scan avoidance cache: sha256 -> verified CLEAN ScanResult
     private val recentCleanCache = ConcurrentHashMap<String, ScanResult>()
     private val pauseRequested = AtomicBoolean(false)
@@ -94,6 +97,7 @@ class ScannerEngine(
             val boundedOut = java.io.ByteArrayOutputStream()
             val buf = ByteArray(65536)
             var totalBytes = 0L
+            var nextThrottleAt = 1024L * 1024L
             while (true) {
                 if (cancelRequested.get() || Thread.currentThread().isInterrupted) {
                     return ScanResult(
@@ -118,6 +122,15 @@ class ScannerEngine(
                     boundedOut.write(buf, 0, minOf(read, remaining))
                 }
                 totalBytes += read
+                val delayMs = resourceThrottleMs.coerceIn(0L, 1000L)
+                if (delayMs > 0L && totalBytes >= nextThrottleAt) {
+                    try {
+                        Thread.sleep(delayMs)
+                    } catch (_: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                    }
+                    nextThrottleAt = totalBytes + 1024L * 1024L
+                }
             }
             val rawBytes = boundedOut.toByteArray()
 

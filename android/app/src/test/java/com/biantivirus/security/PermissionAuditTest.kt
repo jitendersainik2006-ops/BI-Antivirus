@@ -8,6 +8,12 @@ import org.junit.Test
 import java.io.File
 
 class PermissionAuditTest {
+    private fun buildPermissionItems(notificationState: PermissionState) = PermissionHelper.buildPermissionItems(
+        notificationState = notificationState,
+        cameraState = PermissionState.NOT_REQUIRED,
+        usageAccessGranted = false,
+        vpnPrepared = false
+    )
 
     @Test
     fun notificationPermissionLifecycleStatesAreAccurate() {
@@ -26,12 +32,17 @@ class PermissionAuditTest {
         // Android 13+ denied first time -> can still request
         val deniedState = PermissionHelper.evaluateNotificationState(sdkInt = 34, isGranted = false, wasRequestedBefore = false, shouldShowRationale = true)
         assertEquals(PermissionState.DENIED, deniedState)
-        assertTrue(PermissionHelper.buildPermissionItems(deniedState).first { it.id == "notifications" }.canRequestRuntime)
+        assertTrue(buildPermissionItems(deniedState).first { it.id == "notifications" }.canRequestRuntime)
 
         // Android 13+ permanently denied -> must guide user to Android Settings
         val permDenied = PermissionHelper.evaluateNotificationState(sdkInt = 34, isGranted = false, wasRequestedBefore = true, shouldShowRationale = false)
         assertEquals(PermissionState.PERMANENTLY_DENIED, permDenied)
-        assertFalse(PermissionHelper.buildPermissionItems(permDenied).first { it.id == "notifications" }.canRequestRuntime)
+        assertFalse(buildPermissionItems(permDenied).first { it.id == "notifications" }.canRequestRuntime)
+        // Persisted requested-before state is what keeps a denial permanent after process recreation.
+        assertEquals(
+            PermissionState.PERMANENTLY_DENIED,
+            PermissionHelper.evaluateRuntimePermissionState(false, wasRequestedBefore = true, shouldShowRationale = false)
+        )
     }
 
     @Test
@@ -65,5 +76,7 @@ class PermissionAuditTest {
         assertEquals(PermissionCategory.RUNTIME, cam.category)
         val usage = items.first { it.id == "usage_access" }
         assertEquals(PermissionCategory.SPECIAL_ACCESS, usage.category)
+        assertEquals(PermissionState.NOT_REQUIRED, items.first { it.id == "saf_storage" }.state)
+        assertEquals(PermissionState.NOT_REQUIRED, items.first { it.id == "network_intel" }.state)
     }
 }

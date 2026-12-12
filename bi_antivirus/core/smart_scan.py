@@ -17,6 +17,7 @@ import json
 import logging
 import os
 import shutil
+import tempfile
 import threading
 import time
 import uuid
@@ -181,7 +182,7 @@ class SmartScanEngine:
                 score -= 3
         return max(0, min(100, score))
 
-    def _inspect_startup_items(self) -> List[SmartScanIssue]:
+    def _inspect_startup_items(self, access_notes: Optional[List[str]] = None) -> List[SmartScanIssue]:
         issues: List[SmartScanIssue] = []
         if os.name != "nt" or winreg is None:
             return issues
@@ -221,11 +222,52 @@ class SmartScanEngine:
                                         },
                                     )
                                 )
-                        except OSError:
+                        except OSError as e:
+                            if getattr(e, "winerror", None) == 259 or getattr(e, "errno", None) == 259:
+                                break
+                            if access_notes is not None:
+                                access_notes.append(f"Limited access reading {hive_name} startup entries: {e}")
                             break
-            except Exception:
+            except FileNotFoundError:
                 continue
+            except PermissionError as e:
+                if access_notes is not None:
+                    access_notes.append(f"Access denied reading {hive_name} startup entries: {e}")
+            except OSError as e:
+                if access_notes is not None:
+                    access_notes.append(f"Could not read {hive_name} startup entries: {e}")
+            except Exception as e:
+                if access_notes is not None:
+                    access_notes.append(f"Could not read {hive_name} startup entries: {e}")
         return issues
+
+    def _read_undo_data(self) -> Dict[str, Any]:
+        if not self.undo_path.exists():
+            return {"timestamp": time.time(), "entries": []}
+        data = json.loads(self.undo_path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict) or not isinstance(data.get("entries"), list):
+            raise ValueError("Invalid startup undo data")
+        return data
+
+    def _write_undo_data(self, data: Dict[str, Any]) -> None:
+        self.undo_path.parent.mkdir(parents=True, exist_ok=True)
+        temp_name = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                mode="w", encoding="utf-8", dir=self.undo_path.parent,
+                prefix=f".{self.undo_path.name}.", suffix=".tmp", delete=False
+            ) as temp:
+                temp_name = temp.name
+                json.dump(data, temp, indent=2)
+                temp.flush()
+                os.fsync(temp.fileno())
+            os.replace(temp_name, self.undo_path)
+        finally:
+            if temp_name and os.path.exists(temp_name):
+                try:
+                    os.unlink(temp_name)
+                except OSError:
+                    pass
 
     def run_smart_scan(
         self,
@@ -350,7 +392,7 @@ class SmartScanEngine:
         # 3. Startup Items Inspection
         if include_startup and not (cancel_event and cancel_event.is_set()):
             report_prog(65, "Auditing Windows startup applications...")
-            issues.extend(self._inspect_startup_items())
+            issues.extend(self._inspect_startup_items(access_notes))
 
         # 4. Windows Security Vulnerability Audit
         if include_vuln and not (cancel_event and cancel_event.is_set()):
@@ -486,15 +528,36 @@ class SmartScanEngine:
             elif issue.fix_action == "DISABLE_HKCU_STARTUP" and os.name == "nt" and winreg is not None:
                 meta = issue.metadata
                 try:
-                    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, meta["subkey"], 0, winreg.KEY_ALL_ACCESS) as key:
-                        winreg.DeleteValue(key, meta["value_name"])
-                    undo_entries.append({
+                    with winreg.OpenKey(
+                        winreg.HKEY_CURRENT_USER, meta["subkey"], 0,
+                        winreg.KEY_QUERY_VALUE | winreg.KEY_SET_VALUE
+                    ) as key:
+                        current_value, current_type = winreg.QueryValueEx(key, meta["value_name"])
+                        if str(current_value) != str(meta["value_data"]) or int(current_type) != int(meta["value_type"]):
+                            issue.resolution_note = "Startup entry changed after the scan; it was left unchanged."
+                            details.append(issue.resolution_note)
+                            continue
+
+                        entry = {
                         "type": "HKCU_STARTUP",
                         "subkey": meta["subkey"],
                         "value_name": meta["value_name"],
                         "value_data": meta["value_data"],
                         "value_type": meta["value_type"],
-                    })
+                        }
+                        # Persist undo data before mutating the registry so a crash cannot
+                        # leave a disabled startup entry without a recovery record.
+                        undo_data = self._read_undo_data()
+                        if not any(
+                            e.get("type") == entry["type"]
+                            and e.get("subkey") == entry["subkey"]
+                            and e.get("value_name") == entry["value_name"]
+                            for e in undo_data["entries"] if isinstance(e, dict)
+                        ):
+                            undo_data["entries"].append(entry)
+                            self._write_undo_data(undo_data)
+                        winreg.DeleteValue(key, meta["value_name"])
+                    undo_entries.append(entry)
                     issue.resolved = True
                     issue.resolution_note = f"Disabled HKCU startup entry '{meta['value_name']}' (reversible via Undo)."
                     fixed_count += 1
@@ -517,23 +580,21 @@ class SmartScanEngine:
                         issue.resolution_note = f"Quarantine failed: {err}"
                     details.append(issue.resolution_note)
 
-        if undo_entries:
-            self.undo_path.parent.mkdir(parents=True, exist_ok=True)
-            self.undo_path.write_text(json.dumps({"timestamp": time.time(), "entries": undo_entries}, indent=2), encoding="utf-8")
-
         if progress_cb:
             progress_cb(100, "Rocket Boost complete.")
 
         remaining = [i for i in issues if not i.resolved]
         new_score = self.calculate_health_score(issues)
+        all_fixes_succeeded = all(issue.resolved for issue in fixable)
         return {
-            "success": True,
+            "success": all_fixes_succeeded,
+            "failed_count": sum(1 for issue in fixable if not issue.resolved),
             "fixed_count": fixed_count,
             "bytes_recovered": bytes_recovered,
             "mb_recovered": round(bytes_recovered / (1024 * 1024), 2),
             "remaining_count": len(remaining),
             "new_health_score": new_score,
-            "undo_available": bool(undo_entries),
+            "undo_available": bool(undo_entries) or self.undo_path.exists(),
             "details": details,
         }
 
@@ -542,23 +603,82 @@ class SmartScanEngine:
         if not self.undo_path.exists():
             return {"success": False, "restored_count": 0, "message": "No reversible Rocket Boost backup found."}
         try:
-            data = json.loads(self.undo_path.read_text(encoding="utf-8"))
+            data = self._read_undo_data()
         except Exception as e:
             return {"success": False, "restored_count": 0, "message": f"Failed reading undo backup: {e}"}
 
         restored = 0
+        remaining = []
+        errors = []
         if os.name == "nt" and winreg is not None:
             for entry in data.get("entries", []):
-                if entry.get("type") == "HKCU_STARTUP":
+                if not isinstance(entry, dict) or entry.get("type") != "HKCU_STARTUP":
+                    remaining.append(entry)
+                    continue
+                created_run_key = False
+                try:
                     try:
-                        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, entry["subkey"], 0, winreg.KEY_ALL_ACCESS) as key:
-                            winreg.SetValueEx(key, entry["value_name"], 0, int(entry["value_type"]), entry["value_data"])
+                        key_cm = winreg.OpenKey(
+                            winreg.HKEY_CURRENT_USER, entry["subkey"], 0,
+                            winreg.KEY_QUERY_VALUE | winreg.KEY_SET_VALUE
+                        )
+                    except FileNotFoundError:
+                        key_cm = winreg.CreateKeyEx(
+                            winreg.HKEY_CURRENT_USER, entry["subkey"], 0, winreg.KEY_SET_VALUE
+                        )
+                        created_run_key = True
+                    with key_cm as key:
+                        try:
+                            current_value, current_type = winreg.QueryValueEx(key, entry["value_name"])
+                        except FileNotFoundError:
+                            current_value = current_type = None
+                        if current_value is not None:
+                            if str(current_value) == str(entry["value_data"]) and int(current_type) == int(entry["value_type"]):
+                                # The original value is already present; treat this as an idempotent restore.
+                                restored += 1
+                            else:
+                                errors.append(f"{entry.get('value_name')}: current value differs; left unchanged")
+                                remaining.append(entry)
+                            continue
+                        winreg.SetValueEx(
+                            key, entry["value_name"], 0,
+                            int(entry["value_type"]), entry["value_data"]
+                        )
                         restored += 1
-                    except Exception:
-                        pass
-        self.undo_path.unlink(missing_ok=True)
+                except Exception as e:
+                    if created_run_key:
+                        try:
+                            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, entry["subkey"], 0, winreg.KEY_QUERY_VALUE) as key:
+                                subkeys, values, _stamp = winreg.QueryInfoKey(key)
+                            if subkeys == 0 and values == 0:
+                                winreg.DeleteKey(winreg.HKEY_CURRENT_USER, entry["subkey"])
+                        except Exception:
+                            pass
+                    errors.append(f"{entry.get('value_name', 'startup entry')}: {e}")
+                    remaining.append(entry)
+        else:
+            remaining = list(data.get("entries", []))
+            errors.append("Windows registry access is unavailable; the undo backup was retained")
+
+        backup_cleanup_error = None
+        if remaining:
+            data["entries"] = remaining
+            try:
+                self._write_undo_data(data)
+            except Exception as e:
+                errors.append(f"Could not update undo backup: {e}")
+        else:
+            try:
+                self.undo_path.unlink(missing_ok=True)
+            except OSError as e:
+                backup_cleanup_error = f"Could not remove completed undo backup: {e}"
+                errors.append(backup_cleanup_error)
         return {
-            "success": restored > 0,
+            "success": not remaining and restored > 0 and backup_cleanup_error is None,
             "restored_count": restored,
-            "message": f"Restored {restored} backed-up startup item(s)." if restored > 0 else "Nothing could be restored.",
+            "message": (
+                f"Restored or confirmed {restored} startup item(s)."
+                if not remaining and restored > 0 and backup_cleanup_error is None
+                else "; ".join(errors) if errors else "Nothing could be restored."
+            ),
         }

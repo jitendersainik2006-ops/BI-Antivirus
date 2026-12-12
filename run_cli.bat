@@ -1,7 +1,9 @@
 @echo off
 cd /d "%~dp0"
-set PYTHON_EXE=%LOCALAPPDATA%\Programs\Python\Python312\python.exe
-if not exist "%PYTHON_EXE%" (
-    set PYTHON_EXE=python
+if exist "%~dp0python_runtime\python.exe" (
+    "%~dp0python_runtime\python.exe" "%~dp0main.py" %*
+    exit /b %ERRORLEVEL%
 )
-"%PYTHON_EXE%" main.py %*
+set "PYTHON_EXE=%LOCALAPPDATA%\Programs\Python\Python312\python.exe"
+if not exist "%PYTHON_EXE%" set "PYTHON_EXE=python"
+"%PYTHON_EXE%" "%~dp0main.py" %*

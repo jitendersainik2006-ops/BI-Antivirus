@@ -202,18 +202,22 @@ class PerformanceCenterDialog(tk.Toplevel):
 
     def refresh_metrics(self) -> None:
         snap = self.monitor.get_snapshot()
-        self.lbl_cpu_val.config(text=f"{snap.cpu_percent:.1f}%")
+        self.lbl_cpu_val.config(text=f"{snap.cpu_percent:.1f}%" if snap.cpu_percent is not None else "Unavailable")
         self.lbl_cpu_level.config(text=f"Status: {snap.cpu_level}", fg=self._level_color(snap.cpu_level))
         self.lbl_cpu_temp.config(text=f"Temp: {snap.temperature_note}")
 
-        self.lbl_ram_val.config(text=f"{snap.ram_percent:.1f}%")
+        self.lbl_ram_val.config(text=f"{snap.ram_percent:.1f}%" if snap.ram_percent is not None else "Unavailable")
         self.lbl_ram_level.config(text=f"Status: {snap.ram_level}", fg=self._level_color(snap.ram_level))
-        self.lbl_ram_detail.config(text=f"{snap.ram_used_mb:.0f} / {snap.ram_total_mb:.0f} MB used")
+        self.lbl_ram_detail.config(
+            text=f"{snap.ram_used_mb:.0f} / {snap.ram_total_mb:.0f} MB used"
+            if snap.ram_used_mb is not None and snap.ram_total_mb is not None
+            else "Memory metrics unavailable"
+        )
 
         if snap.battery.supported and snap.battery.percent is not None:
             self.lbl_bat_val.config(text=f"{snap.battery.percent}%")
         else:
-            self.lbl_bat_val.config(text="AC / Desktop")
+            self.lbl_bat_val.config(text="AC / Desktop" if "Desktop" in snap.battery.status_label else "Unavailable")
         self.lbl_bat_detail.config(
             text=snap.battery.status_label,
             fg=THEME["status_warning"] if snap.battery.low_battery_warning else THEME["text_secondary"],
@@ -252,12 +256,15 @@ class PerformanceCenterDialog(tk.Toplevel):
         before = res["before"]
         after = res["after"]
         actions_txt = "\n".join(f"• {a}" for a in res["actions_taken"])
+        def fmt(value):
+            return f"{value:.1f}%" if value is not None else "Unavailable"
+
         report = (
             f"{res['summary']}\n\n"
-            f"Before: CPU {before['cpu_percent']:.1f}% ({before['cpu_level']}) | "
-            f"RAM {before['ram_percent']:.1f}% ({before['ram_level']})\n"
-            f"After:  CPU {after['cpu_percent']:.1f}% ({after['cpu_level']}) | "
-            f"RAM {after['ram_percent']:.1f}% ({after['ram_level']})\n\n"
+            f"Before: CPU {fmt(before['cpu_percent'])} ({before['cpu_level']}) | "
+            f"RAM {fmt(before['ram_percent'])} ({before['ram_level']})\n"
+            f"After:  CPU {fmt(after['cpu_percent'])} ({after['cpu_level']}) | "
+            f"RAM {fmt(after['ram_percent'])} ({after['ram_level']})\n\n"
             f"Actions Performed:\n{actions_txt}"
         )
         self.lbl_opt_result.config(text=report, fg=THEME["status_safe"])

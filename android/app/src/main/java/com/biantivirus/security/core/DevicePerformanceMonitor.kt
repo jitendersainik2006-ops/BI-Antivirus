@@ -5,7 +5,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
-import android.os.Process
+import android.os.Build
+import android.os.PowerManager
 import com.biantivirus.security.storage.PreferencesManager
 import java.io.File
 import kotlin.math.max
@@ -18,7 +19,8 @@ data class AndroidBatteryStatus(
     val charging: Boolean?,
     val temperatureC: Double?,
     val lowBatteryWarning: Boolean,
-    val statusLabel: String
+    val statusLabel: String,
+    val healthLabel: String? = null
 )
 
 data class AndroidPerformanceSnapshot(
@@ -27,14 +29,17 @@ data class AndroidPerformanceSnapshot(
     val highCpuWarning: Boolean,
     val cpuTemperatureC: Double?,
     val temperatureNote: String,
-    val ramPercent: Double,
+    val ramPercent: Double?,
     val ramLevel: String,
-    val ramUsedMb: Long,
-    val ramTotalMb: Long,
-    val ramAvailableMb: Long,
+    val ramUsedMb: Long?,
+    val ramTotalMb: Long?,
+    val ramAvailableMb: Long?,
     val battery: AndroidBatteryStatus,
     val coolingModeEnabled: Boolean,
-    val batterySaverEnabled: Boolean
+    val batterySaverEnabled: Boolean,
+    val ramSupported: Boolean = true,
+    val systemBatterySaverEnabled: Boolean? = null,
+    val thermalStatusLabel: String = "Unavailable"
 )
 
 data class AndroidOptimizeResult(
@@ -50,12 +55,23 @@ data class AndroidOptimizeResult(
  */
 class DevicePerformanceMonitor(
     private val context: Context,
-    private val prefs: PreferencesManager
+    private val prefs: PreferencesManager,
+    private val onScanPacingChanged: (Long) -> Unit = {}
 ) {
-
     companion object {
         const val HIGH_CPU_THRESHOLD = 80.0
         const val LOW_BATTERY_THRESHOLD = 20
+
+        fun thermalStatusLabel(status: Int): String = when (status) {
+            PowerManager.THERMAL_STATUS_NONE -> "Normal"
+            PowerManager.THERMAL_STATUS_LIGHT -> "Light"
+            PowerManager.THERMAL_STATUS_MODERATE -> "Moderate"
+            PowerManager.THERMAL_STATUS_SEVERE -> "Severe"
+            PowerManager.THERMAL_STATUS_CRITICAL -> "Critical"
+            PowerManager.THERMAL_STATUS_EMERGENCY -> "Emergency"
+            PowerManager.THERMAL_STATUS_SHUTDOWN -> "Shutdown imminent"
+            else -> "Unknown"
+        }
 
         fun classifyUsageLevel(percent: Double?): String {
             if (percent == null) return "Unknown"
@@ -70,9 +86,13 @@ class DevicePerformanceMonitor(
     private var prevTotalCpuTicks: Long? = null
     private var prevIdleCpuTicks: Long? = null
 
+    init {
+        updateScanPacing()
+    }
+
     fun readCpuUsagePercent(): Double? {
-        // Attempt /proc/stat delta first; if SELinux restricts it on newer Android, fall back
-        // safely to process CPU time without fabricating system-wide numbers.
+        // Attempt system-wide /proc/stat deltas. Android does not expose another
+        // supported system-wide CPU counter to ordinary apps; report unavailable otherwise.
         try {
             val firstLine = File("/proc/stat").bufferedReader().use { it.readLine() }
             if (firstLine != null && firstLine.startsWith("cpu ")) {
@@ -96,37 +116,15 @@ class DevicePerformanceMonitor(
             // Restricted on Android 8+ without root
         }
 
-        return try {
-            val appCpuMs = Process.getElapsedCpuTime()
-            if (appCpuMs >= 0L) null else null
-        } catch (_: Exception) {
-            null
-        }
-    }
-
-    fun readCpuTemperatureC(): Double? {
-        try {
-            val thermalDir = File("/sys/class/thermal")
-            if (thermalDir.exists() && thermalDir.isDirectory) {
-                val zones = thermalDir.listFiles { f -> f.name.startsWith("thermal_zone") } ?: emptyArray()
-                for (zone in zones) {
-                    val tempFile = File(zone, "temp")
-                    if (tempFile.canRead()) {
-                        val raw = tempFile.readText().trim().toDoubleOrNull() ?: continue
-                        val celsius = if (raw > 1000.0) raw / 1000.0 else raw
-                        if (celsius in 10.0..120.0) {
-                            return ((celsius * 10.0).roundToInt()) / 10.0
-                        }
-                    }
-                }
-            }
-        } catch (_: Exception) {
-            // Restricted by Android SELinux on most non-system apps
-        }
         return null
     }
 
-    fun readRamStatus(): Triple<Long, Long, Double> {
+    fun readCpuTemperatureC(): Double? {
+        // Public Android thermal APIs expose throttling status, not CPU temperature.
+        return null
+    }
+
+    fun readRamStatus(): Triple<Long, Long, Double>? {
         return try {
             val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
             val memInfo = ActivityManager.MemoryInfo()
@@ -137,11 +135,26 @@ class DevicePerformanceMonitor(
                 val usedMb = max(0L, totalMb - availMb)
                 val pct = (((usedMb.toDouble() / totalMb.toDouble()) * 100.0) * 10.0).roundToInt() / 10.0
                 Triple(usedMb, totalMb, pct)
-            } else {
-                Triple(0L, 0L, 0.0)
-            }
+            } else null
         } catch (_: Exception) {
-            Triple(0L, 0L, 0.0)
+            null
+        }
+    }
+
+    fun readSystemBatterySaverEnabled(): Boolean? = try {
+        (context.getSystemService(Context.POWER_SERVICE) as? PowerManager)?.isPowerSaveMode
+    } catch (_: Exception) {
+        null
+    }
+
+    fun readThermalStatusLabel(): String {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return "Unavailable on this Android version"
+        return try {
+            val manager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+                ?: return "Unavailable"
+            thermalStatusLabel(manager.currentThermalStatus)
+        } catch (_: Exception) {
+            "Unavailable"
         }
     }
 
@@ -176,6 +189,15 @@ class DevicePerformanceMonitor(
             val tempC = if (tempTenths > 0) ((tempTenths / 10.0) * 10.0).roundToInt() / 10.0 else null
             val lowWarn = !charging && pct <= LOW_BATTERY_THRESHOLD
             val stateStr = if (charging) "Charging" else "On Battery"
+            val healthLabel = when (intent.getIntExtra(BatteryManager.EXTRA_HEALTH, BatteryManager.BATTERY_HEALTH_UNKNOWN)) {
+                BatteryManager.BATTERY_HEALTH_GOOD -> "Good"
+                BatteryManager.BATTERY_HEALTH_OVERHEAT -> "Overheating"
+                BatteryManager.BATTERY_HEALTH_DEAD -> "Failed"
+                BatteryManager.BATTERY_HEALTH_OVER_VOLTAGE -> "Over-voltage"
+                BatteryManager.BATTERY_HEALTH_UNSPECIFIED_FAILURE -> "Unspecified issue"
+                BatteryManager.BATTERY_HEALTH_COLD -> "Cold"
+                else -> "Unknown"
+            }
             val label = if (lowWarn) {
                 "$pct% ($stateStr — Low Battery Warning)"
             } else {
@@ -187,7 +209,8 @@ class DevicePerformanceMonitor(
                 charging = charging,
                 temperatureC = tempC,
                 lowBatteryWarning = lowWarn,
-                statusLabel = label
+                statusLabel = label,
+                healthLabel = healthLabel
             )
         } catch (_: Exception) {
             AndroidBatteryStatus(
@@ -204,12 +227,15 @@ class DevicePerformanceMonitor(
     fun getSnapshot(): AndroidPerformanceSnapshot {
         val cpuPct = readCpuUsagePercent()
         val cpuTemp = readCpuTemperatureC()
-        val (usedMb, totalMb, ramPct) = readRamStatus()
-        val availMb = max(0L, totalMb - usedMb)
+        val ramStatus = readRamStatus()
+        val usedMb = ramStatus?.first
+        val totalMb = ramStatus?.second
+        val ramPct = ramStatus?.third
+        val availMb = if (totalMb != null && usedMb != null) max(0L, totalMb - usedMb) else null
         val battery = readBatteryStatus()
         val cooling = prefs.isCoolingModeEnabled()
         val saver = prefs.isBatterySaverEnabled()
-        val highCpu = (cpuPct ?: 0.0) >= HIGH_CPU_THRESHOLD
+        val highCpu = cpuPct?.let { it >= HIGH_CPU_THRESHOLD } ?: false
 
         return AndroidPerformanceSnapshot(
             cpuPercent = cpuPct,
@@ -219,23 +245,27 @@ class DevicePerformanceMonitor(
             temperatureNote = if (cpuTemp != null) {
                 "$cpuTemp °C"
             } else {
-                "Unavailable (restricted by Android)"
+                "CPU temperature not exposed by Android"
             },
             ramPercent = ramPct,
-            ramLevel = classifyUsageLevel(ramPct),
+            ramLevel = classifyUsageLevel(ramStatus?.third),
             ramUsedMb = usedMb,
             ramTotalMb = totalMb,
             ramAvailableMb = availMb,
             battery = battery,
             coolingModeEnabled = cooling,
-            batterySaverEnabled = saver
+            batterySaverEnabled = saver,
+            ramSupported = ramStatus != null,
+            systemBatterySaverEnabled = readSystemBatterySaverEnabled(),
+            thermalStatusLabel = readThermalStatusLabel()
         )
     }
 
     fun setCoolingMode(enabled: Boolean): String {
         prefs.setCoolingModeEnabled(enabled)
+        updateScanPacing()
         return if (enabled) {
-            "Smart Cooling Mode ON: BI Antivirus lowers scan concurrency and nonessential refreshes. (Software cannot control hardware fans.)"
+            "Smart Cooling Mode ON: BI Antivirus scans are paced more gently. This cannot control hardware fans or guarantee lower temperatures."
         } else {
             "Smart Cooling Mode OFF: Standard scan pacing restored."
         }
@@ -243,11 +273,21 @@ class DevicePerformanceMonitor(
 
     fun setBatterySaverMode(enabled: Boolean): String {
         prefs.setBatterySaverEnabled(enabled)
+        updateScanPacing()
         return if (enabled) {
-            "Smart Battery Saver ON: Animations and background refreshes are reduced to help conserve battery without killing other apps."
+            "Smart Battery Saver ON: App animations are reduced and BI Antivirus scans are paced more gently. Android system Battery Saver remains controlled by Android Settings."
         } else {
             "Smart Battery Saver OFF: Standard power profile restored."
         }
+    }
+
+    private fun updateScanPacing() {
+        val delayMs = when {
+            prefs.isCoolingModeEnabled() && prefs.isBatterySaverEnabled() -> 12L
+            prefs.isCoolingModeEnabled() || prefs.isBatterySaverEnabled() -> 6L
+            else -> 0L
+        }
+        onScanPacingChanged(delayMs)
     }
 
     fun optimizeNow(): AndroidOptimizeResult {
@@ -282,7 +322,7 @@ class DevicePerformanceMonitor(
             before = before,
             after = after,
             actionsTaken = actions,
-            summary = "Optimization complete: CPU $cpuBefore -> $cpuAfter, RAM ${before.ramPercent}% -> ${after.ramPercent}%."
+            summary = "Optimization complete: CPU $cpuBefore -> $cpuAfter, RAM ${if (before.ramSupported) "${before.ramPercent}%" else "Unavailable"} -> ${if (after.ramSupported) "${after.ramPercent}%" else "Unavailable"}."
         )
     }
 }

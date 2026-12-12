@@ -44,7 +44,7 @@ class TestCrossDeviceCompat(unittest.TestCase):
         self.assertEqual(list(data_dir.glob(".bi_write_probe_*")), [])
 
     def test_version_preserved(self):
-        self.assertEqual(APP_VERSION, "2.7.3")
+        self.assertEqual(APP_VERSION, "2.7.5")
 
     def test_exclusion_uses_path_boundary_not_substring(self):
         from bi_antivirus.core.scanner import FileScanner

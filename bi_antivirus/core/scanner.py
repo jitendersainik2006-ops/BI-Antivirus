@@ -57,6 +57,8 @@ class FileScanner:
         self.archives_inspected = 0
         self.cached_hits = 0
         self._file_scan_cache: Dict[str, Any] = {}  # path -> (size, mtime_ns, db_version)
+        # Optional app-side pacing set by the Performance Center (milliseconds per file).
+        self.resource_throttle_ms = 0
 
         # Progress Callback: fn(progress_dict)
         self.progress_callback: Optional[Callable[[Dict[str, Any]], None]] = None
@@ -377,6 +379,10 @@ class FileScanner:
         for file_path in all_file_paths:
             if self._cancel_requested:
                 break
+
+            throttle_ms = max(0, min(int(self.resource_throttle_ms), 1000))
+            if throttle_ms:
+                time.sleep(throttle_ms / 1000.0)
 
             while self.is_paused and not self._cancel_requested:
                 time.sleep(0.2)

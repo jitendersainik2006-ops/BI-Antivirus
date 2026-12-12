@@ -342,12 +342,14 @@ class RocketBoostDialog(tk.Toplevel):
             self._report.health_score = res["new_health_score"]
             self._populate_report(self._report)
         messagebox.showinfo(
-            "Rocket Boost Complete",
+            "Rocket Boost Complete" if res.get("success", True) else "Rocket Boost Partially Completed",
             f"Fixed Issues: {res['fixed_count']}\n"
+            f"Failed Issues: {res.get('failed_count', 0)}\n"
             f"Recovered Storage: {res['mb_recovered']} MB ({res['bytes_recovered']} bytes)\n"
             f"New Health Score: {res['new_health_score']}%\n"
             f"Remaining Issues: {res['remaining_count']}\n"
-            f"Undo Available: {'Yes' if res['undo_available'] else 'No (temp cleanup)'}",
+            f"Undo Available: {'Yes' if res['undo_available'] else 'No (temp cleanup)'}\n"
+            + ("\n".join(res.get("details", [])) if not res.get("success", True) else ""),
             parent=self,
         )
 
@@ -367,7 +369,11 @@ class RocketBoostDialog(tk.Toplevel):
             if self._report:
                 self._report.health_score = self.smart_engine.calculate_health_score(self._report.issues)
                 self._populate_report(self._report)
-            messagebox.showinfo("Fix Applied", "\n".join(res.get("details", ["Completed."])), parent=self)
+            messagebox.showinfo(
+                "Fix Applied" if res.get("success", True) else "Fix Not Completed",
+                "\n".join(res.get("details", ["Completed."])),
+                parent=self,
+            )
 
     def _on_undo_boost(self) -> None:
         res = self.smart_engine.restore_last_boost()

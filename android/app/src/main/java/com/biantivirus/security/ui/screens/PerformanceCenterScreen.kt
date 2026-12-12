@@ -109,7 +109,7 @@ fun PerformanceCenterScreen(
                         Text("CPU USAGE", color = TextSecondary, fontSize = 11.sp)
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = snapshot.cpuPercent?.let { "$it%" } ?: "Restricted",
+                            text = snapshot.cpuPercent?.let { "$it%" } ?: "Unavailable",
                             color = TextPrimary,
                             fontSize = 18.sp,
                             style = MaterialTheme.typography.titleMedium
@@ -136,7 +136,7 @@ fun PerformanceCenterScreen(
                         Text("MEMORY (RAM)", color = TextSecondary, fontSize = 11.sp)
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "${snapshot.ramPercent}%",
+                            text = if (snapshot.ramSupported) "${snapshot.ramPercent}%" else "Unavailable",
                             color = TextPrimary,
                             fontSize = 18.sp,
                             style = MaterialTheme.typography.titleMedium
@@ -147,7 +147,7 @@ fun PerformanceCenterScreen(
                             fontSize = 12.sp
                         )
                         Spacer(modifier = Modifier.height(4.dp))
-                        Text("${snapshot.ramUsedMb} / ${snapshot.ramTotalMb} MB", color = TextMuted, fontSize = 10.sp)
+                        Text(if (snapshot.ramSupported) "${snapshot.ramUsedMb} / ${snapshot.ramTotalMb} MB" else "Memory metrics unavailable", color = TextMuted, fontSize = 10.sp)
                     }
                 }
             }
@@ -174,6 +174,9 @@ fun PerformanceCenterScreen(
                         Text(snapshot.battery.statusLabel, color = TextPrimary, fontSize = 14.sp)
                         val batTemp = snapshot.battery.temperatureC?.let { "$it °C" } ?: "Unavailable"
                         Text("Battery Temp: $batTemp", color = TextMuted, fontSize = 11.sp)
+                        Text("Battery Health: ${snapshot.battery.healthLabel ?: "Unavailable"}", color = TextMuted, fontSize = 11.sp)
+                        Text("Android Battery Saver: ${snapshot.systemBatterySaverEnabled?.let { if (it) "On" else "Off" } ?: "Unavailable"}", color = TextMuted, fontSize = 11.sp)
+                        Text("Thermal status: ${snapshot.thermalStatusLabel}", color = TextMuted, fontSize = 11.sp)
                     }
                     Text(
                         text = snapshot.battery.percent?.let { "$it%" } ?: "--",
@@ -204,7 +207,7 @@ fun PerformanceCenterScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Smart CPU Cooling Mode", color = TextPrimary, fontSize = 14.sp)
                             Text(
-                                "Lowers BI Antivirus scan concurrency & background refreshes. (Software cannot control hardware fans.)",
+                                "Paces BI Antivirus scans more gently. Software cannot control hardware fans or guarantee lower temperatures.",
                                 color = TextSecondary,
                                 fontSize = 11.sp
                             )
@@ -233,7 +236,7 @@ fun PerformanceCenterScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Smart Battery Saver Mode", color = TextPrimary, fontSize = 14.sp)
                             Text(
-                                "Reduces animations & optimizes scan battery usage without killing other apps.",
+                                "Reduces app animations and gently paces BI Antivirus scans; Android system Battery Saver stays under Android control.",
                                 color = TextSecondary,
                                 fontSize = 11.sp
                             )

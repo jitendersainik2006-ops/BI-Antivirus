@@ -23,7 +23,7 @@ class TestV270ScannerOverhaul(unittest.TestCase):
         shutil.rmtree(self.tmp_dir, ignore_errors=True)
 
     def test_version_is_2_7_2(self):
-        self.assertEqual(APP_VERSION, "2.7.3")
+        self.assertEqual(APP_VERSION, "2.7.5")
 
     def test_authenticode_trusted_binary_suppresses_false_positive(self):
         dummy_exe = self.tmp_dir / "legit_signed_app.exe"
