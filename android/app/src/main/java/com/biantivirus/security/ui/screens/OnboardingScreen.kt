@@ -34,6 +34,7 @@ import com.biantivirus.security.ui.theme.*
 fun OnboardingScreen(
     onActivateProtection: () -> Unit,
     notificationPermissionGranted: Boolean = true,
+    cameraPermissionStatus: String = "Requested only when QR scanning starts",
     showNotificationPrompt: Boolean = false,
     onAllowNotificationsClick: () -> Unit = {}
 ) {
@@ -152,11 +153,27 @@ fun OnboardingScreen(
                 icon = Icons.Default.Shield,
                 title = "Transparent Permission Controls",
                 description = if (showNotificationPrompt) {
-                    "App discovery & SAF file selection work on demand. Scan notifications are optional below or anytime in Settings."
+                    "Camera, app discovery, file selection, and Web Shield access are requested only when you use those features. Scan notifications are optional below or anytime in Settings."
                 } else {
-                    "App discovery & SAF file selection work on demand. No runtime notification prompt is required on this Android version."
+                    "Camera, app discovery, file selection, and Web Shield access are requested only when you use those features. No runtime notification prompt is required on this Android version."
                 }
             )
+
+            Spacer(modifier = Modifier.height(18.dp))
+            Text(
+                text = "PERMISSION OVERVIEW",
+                color = GoldAccent,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.sp,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            PermissionSetupRow("Camera", "QR scanner only", cameraPermissionStatus)
+            PermissionSetupRow("Photos & files", "Android picker; selected items only", "Available when you choose a file")
+            PermissionSetupRow("Installed apps", "App security scan", "Used only when you start an app scan")
+            PermissionSetupRow("Web Protection", "Optional local VPN filter", "Android consent shown when enabled")
+            PermissionSetupRow("Notifications", "Manual scan progress", if (notificationPermissionGranted) "Allowed or not required" else "Optional; choose below or later in Settings")
         }
 
         Spacer(modifier = Modifier.height(24.dp))
@@ -220,6 +237,25 @@ fun OnboardingScreen(
         Spacer(modifier = Modifier.height(16.dp))
     }
 }
+}
+
+@Composable
+private fun PermissionSetupRow(title: String, purpose: String, status: String) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(BgCard)
+            .border(1.dp, BorderSubtle, RoundedCornerShape(10.dp))
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+    ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text(title, color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text(status, color = GoldAccent, fontSize = 10.sp, textAlign = TextAlign.End, modifier = Modifier.widthIn(max = 190.dp))
+        }
+        Text(purpose, color = TextSecondary, fontSize = 11.sp)
+    }
 }
 
 @Composable

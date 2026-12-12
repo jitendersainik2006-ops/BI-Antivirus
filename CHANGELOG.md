@@ -1,5 +1,11 @@
 # BI Antivirus Changelog
 
+## v2.7.4 (Android)
+- **Permission onboarding:** Added a first-launch permission overview with live camera status and clear feature-specific purposes; optional notifications retain Allow/Not Now choices. Camera, selected-file access, installed-app inspection and Web Protection remain action-triggered, and onboarding completion is persisted.
+- **Detection documentation:** Added `docs/BI_ANDROID_DETECTION_ENGINE.md` describing the existing Android file/app/web inspection architecture, evidence handling, conservative classification, permission boundaries, and limitations based on the completed 15-app public-feature review.
+- **Android version:** Set application version to 2.7.4 (`versionCode` 19). Windows remains on v2.7.3.
+- **Verification:** `126/126` Android unit tests passed; debug and release APKs built; release APK identity/version and v2 signature verified. No emulator or physical device was available for install/launch testing.
+
 ## v2.7.3 (Release Candidate)
 - **Security and compatibility:** Bounded streaming APK inspection, quarantine restore path confinement, resilient local DNS fallback and counters, parent-domain scam matching, Android API 26–34 bounded stream reads, and Windows path-boundary exclusions.
 - **Android:** Added user-started QR scanning with in-memory CameraX/ZXing frame analysis, QR threat verdicts without automatic link opening, optional usage-access privacy information, and local DNS-only Web Shield controls. QR frame conversion handles row/pixel strides and crop bounds; physical QR capture remains untested.

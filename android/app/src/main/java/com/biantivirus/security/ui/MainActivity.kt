@@ -294,6 +294,11 @@ class MainActivity : ComponentActivity() {
                             currentScreen = CurrentScreen.DASHBOARD
                         },
                         notificationPermissionGranted = notificationGranted,
+                        cameraPermissionStatus = when (cameraState) {
+                            com.biantivirus.security.core.PermissionState.GRANTED -> "Granted"
+                            com.biantivirus.security.core.PermissionState.PERMANENTLY_DENIED -> "Denied; manage in Settings"
+                            else -> "Not requested yet"
+                        },
                         showNotificationPrompt = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU,
                         onAllowNotificationsClick = { requestNotificationPermissionIfNeeded() }
                     )
