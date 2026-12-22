@@ -84,7 +84,7 @@ fun PerformanceCenterScreen(
                 ) {
                     val warnings = buildList {
                         if (snapshot.highCpuWarning) {
-                            add("High CPU usage detected (${snapshot.cpuPercent}%). Enable Smart CPU Cooling Mode to lower BI Antivirus workload.")
+                            add("High CPU usage detected (${snapshot.cpuPercent}%). Enable Low-Impact Scan Mode to lower BI Antivirus workload.")
                         }
                         if (snapshot.battery.lowBatteryWarning) {
                             add("Low battery (${snapshot.battery.percent}%). Enable Smart Battery Saver to conserve power.")
@@ -205,9 +205,9 @@ fun PerformanceCenterScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Smart CPU Cooling Mode", color = TextPrimary, fontSize = 14.sp)
+                            Text("Low-Impact Scan Mode", color = TextPrimary, fontSize = 14.sp)
                             Text(
-                                "Paces BI Antivirus scans more gently. Software cannot control hardware fans or guarantee lower temperatures.",
+                                "Paces BI Antivirus scans more gently to reduce device load. Apps cannot cool hardware directly.",
                                 color = TextSecondary,
                                 fontSize = 11.sp
                             )

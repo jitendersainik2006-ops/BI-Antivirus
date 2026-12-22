@@ -43,7 +43,8 @@ fun DashboardScreen(
     onWebShieldClick: () -> Unit = {},
     onRocketBoostClick: () -> Unit = {},
     onPerformanceCenterClick: () -> Unit = {},
-    onQrScannerClick: () -> Unit = {}
+    onQrScannerClick: () -> Unit = {},
+    onWifiSecurityClick: () -> Unit = {}
 ) {
     val scrollState = rememberScrollState()
     var showBreakdownDialog by remember { mutableStateOf(false) }
@@ -194,11 +195,10 @@ fun DashboardScreen(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(18.dp))
+                    Spacer(modifier = Modifier.height(16.dp))
 
-                    // Primary 1-Tap Full Scan CTA
                     Button(
-                        onClick = onScanAllAppsClick,
+                        onClick = onRocketBoostClick,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = GoldAccent,
                             contentColor = BgDarkest
@@ -206,16 +206,16 @@ fun DashboardScreen(
                         shape = RoundedCornerShape(8.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Icon(Icons.Default.Security, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Default.RocketLaunch, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Scan All Installed Apps",
+                            text = "Quick Smart Scan",
                             fontSize = 14.sp,
                             style = MaterialTheme.typography.titleSmall
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(16.dp))
+                    Spacer(modifier = Modifier.height(14.dp))
                     HorizontalDivider(color = BorderSubtle)
                     Spacer(modifier = Modifier.height(12.dp))
 
@@ -225,7 +225,7 @@ fun DashboardScreen(
                     ) {
                         Column {
                             Text("Signatures", color = TextSecondary, fontSize = 11.sp)
-                            Text("OFFLINE DB", color = TextPrimary, fontSize = 12.sp)
+                            Text("OFFLINE + SIGNED SYNC", color = TextPrimary, fontSize = 12.sp)
                         }
                         Column {
                             Text("App Shield", color = TextSecondary, fontSize = 11.sp)
@@ -233,7 +233,7 @@ fun DashboardScreen(
                         }
                         Column {
                             Text("Storage Mode", color = TextSecondary, fontSize = 11.sp)
-                            Text("Scoped SAF", color = GoldAccent, fontSize = 12.sp)
+                            Text("Standard Safe Mode", color = GoldAccent, fontSize = 12.sp)
                         }
                     }
                 }
@@ -279,149 +279,48 @@ fun DashboardScreen(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Action Grid Row 1
-            Row(modifier = Modifier.fillMaxWidth()) {
-                ActionCard(
-                    title = "Scan Apps",
-                    subtitle = "Audit all installed APKs",
-                    icon = Icons.Default.Apps,
-                    modifier = Modifier.weight(1f),
-                    onClick = onScanAllAppsClick
-                )
-                Spacer(modifier = Modifier.width(12.dp))
-                ActionCard(
-                    title = "Scan File",
-                    subtitle = "SAF user-selected file",
-                    icon = Icons.Default.FindInPage,
-                    modifier = Modifier.weight(1f),
-                    onClick = onScanDocumentClick
-                )
-            }
+            val dashboardTiles = listOf(
+                Triple("Scan Apps", "Audit all installed APKs", Icons.Default.Apps to onScanAllAppsClick),
+                Triple("Scan File", "Pre-install APK & file check", Icons.Default.Description to onScanDocumentClick),
+                Triple("Scan Folder", "Audit tree with Zip Slip defense", Icons.Default.FolderSpecial to onScanDirectoryClick),
+                Triple("Device Posture", "Lock & encryption audit", Icons.Default.Security to onAuditPostureClick),
+                Triple("Privacy Audit", "Sensitive runtime permissions", Icons.Default.PrivacyTip to onPrivacyClick),
+                Triple("OEM Shield", "Background saver defense", Icons.Default.BatterySaver to onOEMShieldClick),
+                Triple("Quarantine Vault", "AES-GCM encrypted vault", Icons.Default.Lock to onQuarantineClick),
+                Triple("Scan History", "Audit log & reports", Icons.Default.History to onHistoryClick),
+                Triple("Smart Scan + Boost", "Health score & safe cleanup", Icons.Default.RocketLaunch to onRocketBoostClick),
+                Triple("Web & Scam Shield", "Phishing & link checker", Icons.Default.Language to onWebShieldClick),
+                Triple("Membership & Key", "Free / Premium license", Icons.Default.VerifiedUser to onLicenseClick),
+                Triple("Settings", "Protection preferences", Icons.Default.Settings to onSettingsClick),
+                Triple("Wi-Fi & Network", "Encryption & DNS check", Icons.Default.WifiLock to onWifiSecurityClick),
+                Triple("QR Security Scan", "Inspect QR links safely", Icons.Default.QrCodeScanner to onQrScannerClick),
+                Triple("Device Health", "Battery, RAM & scan pacing", Icons.Default.Speed to onPerformanceCenterClick)
+            )
 
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // Action Grid Row 2
-            Row(modifier = Modifier.fillMaxWidth()) {
-                ActionCard(
-                    title = "Scan Folder",
-                    subtitle = "Audit tree with Zip Slip defense",
-                    icon = Icons.Default.FolderSpecial,
-                    modifier = Modifier.weight(1f),
-                    onClick = onScanDirectoryClick
-                )
-                Spacer(modifier = Modifier.width(12.dp))
-                ActionCard(
-                    title = "Device Posture",
-                    subtitle = "Lock & encryption audit",
-                    icon = Icons.Default.Security,
-                    modifier = Modifier.weight(1f),
-                    onClick = onAuditPostureClick
-                )
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // Action Grid Row 3
-            Row(modifier = Modifier.fillMaxWidth()) {
-                ActionCard(
-                    title = "Privacy Audit",
-                    subtitle = "Sensitive runtime permissions",
-                    icon = Icons.Default.PrivacyTip,
-                    modifier = Modifier.weight(1f),
-                    onClick = onPrivacyClick
-                )
-                Spacer(modifier = Modifier.width(12.dp))
-                ActionCard(
-                    title = "OEM Shield",
-                    subtitle = "Background saver defense",
-                    icon = Icons.Default.BatterySaver,
-                    modifier = Modifier.weight(1f),
-                    onClick = onOEMShieldClick
-                )
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // Action Grid Row 4
-            Row(modifier = Modifier.fillMaxWidth()) {
-                ActionCard(
-                    title = "Quarantine Vault",
-                    subtitle = "AES-GCM encrypted vault",
-                    icon = Icons.Default.Lock,
-                    modifier = Modifier.weight(1f),
-                    onClick = onQuarantineClick
-                )
-                Spacer(modifier = Modifier.width(12.dp))
-                ActionCard(
-                    title = "Scan History",
-                    subtitle = "Audit log & reports",
-                    icon = Icons.Default.History,
-                    modifier = Modifier.weight(1f),
-                    onClick = onHistoryClick
-                )
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // Action Grid Row 5
-            Row(modifier = Modifier.fillMaxWidth()) {
-                ActionCard(
-                    title = "Smart Scan + Boost",
-                    subtitle = "Health score & safe cleanup",
-                    icon = Icons.Default.RocketLaunch,
-                    modifier = Modifier.weight(1f),
-                    onClick = onRocketBoostClick
-                )
-                Spacer(modifier = Modifier.width(12.dp))
-                ActionCard(
-                    title = "Web & Scam Shield",
-                    subtitle = "Phishing & link checker",
-                    icon = Icons.Default.Language,
-                    modifier = Modifier.weight(1f),
-                    onClick = onWebShieldClick
-                )
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // Action Grid Row 6
-            Row(modifier = Modifier.fillMaxWidth()) {
-                ActionCard(
-                    title = "Membership & Key",
-                    subtitle = "Free / Premium license",
-                    icon = Icons.Default.VerifiedUser,
-                    modifier = Modifier.weight(1f),
-                    onClick = onLicenseClick
-                )
-                Spacer(modifier = Modifier.width(12.dp))
-                ActionCard(
-                    title = "Settings",
-                    subtitle = "Protection preferences",
-                    icon = Icons.Default.Settings,
-                    modifier = Modifier.weight(1f),
-                    onClick = onSettingsClick
-                )
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // Action Grid Row 7 (Performance Center + QR Security Scanner)
-            Row(modifier = Modifier.fillMaxWidth()) {
-                ActionCard(
-                    title = "Performance Center",
-                    subtitle = "CPU cooling, Battery Saver & Optimize",
-                    icon = Icons.Default.Speed,
-                    modifier = Modifier.weight(1f),
-                    onClick = onPerformanceCenterClick
-                )
-                Spacer(modifier = Modifier.width(12.dp))
-                ActionCard(
-                    title = "QR Security Scan",
-                    subtitle = "Inspect QR links safely",
-                    icon = Icons.Default.QrCodeScanner,
-                    modifier = Modifier.weight(1f),
-                    onClick = onQrScannerClick
-                )
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                val columns = if (maxWidth >= 600.dp) 3 else 2
+                val rows = dashboardTiles.chunked(columns)
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    rows.forEach { rowItems ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            rowItems.forEach { (title, subtitle, iconAndClick) ->
+                                ActionCard(
+                                    title = title,
+                                    subtitle = subtitle,
+                                    icon = iconAndClick.first,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = iconAndClick.second
+                                )
+                            }
+                            repeat(columns - rowItems.size) {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
             }
         }
 

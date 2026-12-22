@@ -8,17 +8,24 @@ import android.os.Environment
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.widget.Toast
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
 import androidx.compose.animation.Crossfade
+import androidx.core.content.ContextCompat
+import androidx.fragment.app.FragmentActivity
 import androidx.compose.animation.core.tween
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.runtime.*
 import androidx.lifecycle.lifecycleScope
 import com.biantivirus.security.BIAntivirusApp
@@ -54,16 +61,43 @@ enum class CurrentScreen {
     WEB_SHIELD,
     ROCKET_BOOST,
     PERFORMANCE_CENTER,
-    QR_SCANNER
+    QR_SCANNER,
+    WIFI_SECURITY
 }
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
 
     private val app by lazy { application as BIAntivirusApp }
     private val postureAuditor by lazy { DevicePostureAuditor(this) }
     private val webAuditor by lazy { com.biantivirus.security.core.WebReputationAuditor(this) }
     private val qrAnalyzer by lazy { com.biantivirus.security.core.QrThreatAnalyzer(webAuditor) }
     private val usageAccessManager by lazy { com.biantivirus.security.core.UsageAccessManager(this) }
+    private val wifiAuditor by lazy { com.biantivirus.security.core.WifiSecurityAuditor(this) }
+    private val threatIntelSync by lazy {
+        com.biantivirus.security.core.ThreatIntelSyncManager(this, app.signatureDatabase)
+    }
+    private val appLockManager by lazy { com.biantivirus.security.core.AppLockManager(this) }
+    private val packageInstallMonitor by lazy {
+        com.biantivirus.security.core.PackageInstallMonitor(
+            context = this,
+            appScannerEngine = app.appScannerEngine,
+            onPackageEvaluated = { threat, eventType ->
+                runOnUiThread {
+                    val prefix = if (eventType == com.biantivirus.security.core.PackageEventType.UPDATED_OR_REPLACED) {
+                        "App Updated"
+                    } else {
+                        "New Install"
+                    }
+                    val msg = if (threat.verdict == ScanVerdict.THREAT_DETECTED || threat.verdict == ScanVerdict.SUSPICIOUS) {
+                        "Install Shield ($prefix) Alert: ${threat.appName} flagged (${threat.classification.name})."
+                    } else {
+                        "Install Shield ($prefix) checked ${threat.appName}: ${threat.classification.name}."
+                    }
+                    Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+                }
+            }
+        )
+    }
     private val performanceMonitor by lazy {
         com.biantivirus.security.core.DevicePerformanceMonitor(this, app.preferencesManager) { delayMs ->
             app.scannerEngine.resourceThrottleMs = delayMs
@@ -239,8 +273,52 @@ class MainActivity : ComponentActivity() {
 
     // App Scanner States
     private var isAppScanning by mutableStateOf(false)
+    private var appScanState by mutableStateOf(com.biantivirus.security.core.AppScanState.IDLE)
     private var appScanProgress by mutableStateOf<AppScanProgress?>(null)
     private var appScanResults by mutableStateOf<List<InstalledAppThreat>>(emptyList())
+
+    // Threat Intel, App Lock & Export Consent States
+    private var intelVersion by mutableStateOf("2026.12.0")
+    private var intelLastStatus by mutableStateOf("Built-in offline catalog active")
+    private var isSyncingIntel by mutableStateOf(false)
+    private var appLockEnabled by mutableStateOf(false)
+    private var isAppUnlocked by mutableStateOf(true)
+    private var appLockPinInput by mutableStateOf("")
+    private var appLockError by mutableStateOf<String?>(null)
+    private var trustedAppsCount by mutableIntStateOf(0)
+    private var pendingExportIsJson by mutableStateOf<Boolean?>(null)
+    private var lastExportedReportFile by mutableStateOf<File?>(null)
+
+    private fun canUseBiometricUnlock(): Boolean {
+        val mgr = BiometricManager.from(this)
+        val authenticators = BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        return mgr.canAuthenticate(authenticators) == BiometricManager.BIOMETRIC_SUCCESS
+    }
+
+    private fun launchBiometricPrompt() {
+        val executor = ContextCompat.getMainExecutor(this)
+        val prompt = BiometricPrompt(
+            this,
+            executor,
+            object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                    isAppUnlocked = true
+                    appLockPinInput = ""
+                    appLockError = null
+                }
+
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                    appLockError = errString.toString()
+                }
+            }
+        )
+        val promptInfo = BiometricPrompt.PromptInfo.Builder()
+            .setTitle("Unlock BI Antivirus")
+            .setSubtitle("Authenticate using biometrics or device credential")
+            .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL)
+            .build()
+        prompt.authenticate(promptInfo)
+    }
 
     // Privacy & OEM States
     private var privacyReport by mutableStateOf<PrivacyAuditReport?>(null)
@@ -280,6 +358,11 @@ class MainActivity : ComponentActivity() {
         uiTheme = app.preferencesManager.getUiTheme()
         uiAccent = app.preferencesManager.getUiAccent()
         uiAnimationsEnabled = app.preferencesManager.isAnimationsEnabled() && !app.preferencesManager.isBatterySaverEnabled()
+        intelVersion = threatIntelSync.getLastSyncedVersionName()
+        intelLastStatus = threatIntelSync.getLastSyncStatus()
+        appLockEnabled = appLockManager.isLockEnabled()
+        isAppUnlocked = !appLockEnabled
+        trustedAppsCount = app.trustedAppsStore.getTrustedPackages().size
         refreshPermissions()
 
         // Initial security health score calculation
@@ -357,7 +440,8 @@ class MainActivity : ComponentActivity() {
                         onWebShieldClick = { navigateTo(CurrentScreen.WEB_SHIELD) },
                         onRocketBoostClick = { navigateTo(CurrentScreen.ROCKET_BOOST) },
                         onPerformanceCenterClick = { navigateTo(CurrentScreen.PERFORMANCE_CENTER) },
-                        onQrScannerClick = { navigateTo(CurrentScreen.QR_SCANNER) }
+                        onQrScannerClick = { navigateTo(CurrentScreen.QR_SCANNER) },
+                        onWifiSecurityClick = { navigateTo(CurrentScreen.WIFI_SECURITY) }
                     )
 
                     CurrentScreen.SCANNER -> ScannerScreen(
@@ -367,12 +451,30 @@ class MainActivity : ComponentActivity() {
                         onQuarantineClick = { result -> quarantineThreat(result) },
                         onBackClick = { navigateBack() },
                         isAppScanning = isAppScanning,
+                        appScanState = appScanState,
                         appScanProgress = appScanProgress,
                         appScanResults = appScanResults,
                         onStartAppScanClick = { startAppScan() },
+                        onPauseResumeAppScanClick = {
+                            if (app.appScannerEngine.isPaused()) {
+                                app.appScannerEngine.resumeScan()
+                                appScanState = com.biantivirus.security.core.AppScanState.RUNNING
+                            } else {
+                                app.appScannerEngine.pauseScan()
+                                appScanState = com.biantivirus.security.core.AppScanState.PAUSED
+                            }
+                        },
                         onUninstallAppClick = { pkgName -> uninstallThreatApp(pkgName) },
+                        onReviewAppSettingsClick = { pkgName ->
+                            try {
+                                startActivity(com.biantivirus.security.core.PermissionHelper.createAppSettingsIntent(pkgName))
+                            } catch (e: Exception) {
+                                Toast.makeText(this, "Cannot open App Settings: ${e.message}", Toast.LENGTH_SHORT).show()
+                            }
+                        },
                         onStopAppScanClick = {
                             app.appScannerEngine.cancelScan()
+                            appScanState = com.biantivirus.security.core.AppScanState.CANCELLED
                             isAppScanning = false
                             if (notificationGranted) {
                                 try {
@@ -383,7 +485,32 @@ class MainActivity : ComponentActivity() {
                         onReportFalsePositiveClick = { threat ->
                             app.appScannerEngine.reportFalsePositiveLocally(threat, "User-flagged false positive")
                             Toast.makeText(this, "False-positive report saved locally for review.", Toast.LENGTH_SHORT).show()
-                        }
+                        },
+                        onTrustAppClick = { threat ->
+                            val saved = app.trustedAppsStore.trustApp(threat.packageName, threat.signingCertSha256)
+                            if (saved) {
+                                trustedAppsCount = app.trustedAppsStore.getTrustedPackages().size
+                                appScanResults = appScanResults.map { item ->
+                                    if (item.packageName == threat.packageName) {
+                                        try {
+                                            val pInfo = packageManager.getPackageInfo(
+                                                item.packageName,
+                                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) android.content.pm.PackageManager.GET_PERMISSIONS or android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES else @Suppress("DEPRECATION") (android.content.pm.PackageManager.GET_PERMISSIONS or android.content.pm.PackageManager.GET_SIGNATURES)
+                                            )
+                                            app.appScannerEngine.scanPackage(pInfo, item.appName)
+                                        } catch (_: Exception) {
+                                            item.copy(userTrusted = true, verdict = ScanVerdict.CLEAN)
+                                        }
+                                    } else item
+                                }
+                                refreshSecurityScore()
+                                Toast.makeText(this, "Trusted ${threat.appName} for this signing certificate.", Toast.LENGTH_SHORT).show()
+                            } else {
+                                Toast.makeText(this, "Cannot trust app: signing certificate unavailable.", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        onCheckRecentInstallsClick = { startRecentInstallsScan() },
+                        onExportAuditClick = { isJson -> pendingExportIsJson = isJson }
                     )
 
                     CurrentScreen.POSTURE -> {
@@ -496,6 +623,42 @@ class MainActivity : ComponentActivity() {
                             uiTheme = themeKey
                             uiAccent = accentKey
                             uiAnimationsEnabled = animEnabled
+                        },
+                        intelVersion = intelVersion,
+                        intelLastStatus = intelLastStatus,
+                        isSyncingIntel = isSyncingIntel,
+                        onSyncIntelClick = {
+                            if (!isSyncingIntel) {
+                                isSyncingIntel = true
+                                lifecycleScope.launch(Dispatchers.IO) {
+                                    val syncRes = threatIntelSync.syncNow()
+                                    withContext(Dispatchers.Main) {
+                                        isSyncingIntel = false
+                                        intelVersion = syncRes.catalogVersion
+                                        intelLastStatus = syncRes.statusMessage
+                                        Toast.makeText(this@MainActivity, syncRes.statusMessage, Toast.LENGTH_LONG).show()
+                                    }
+                                }
+                            }
+                        },
+                        appLockEnabled = appLockEnabled,
+                        onConfigureAppLockClick = { newPin ->
+                            if (newPin != null) {
+                                if (appLockManager.setPin(newPin)) {
+                                    appLockEnabled = true
+                                    Toast.makeText(this, "App Lock PIN enabled.", Toast.LENGTH_SHORT).show()
+                                }
+                            } else {
+                                appLockManager.disableLock()
+                                appLockEnabled = false
+                                Toast.makeText(this, "App Lock disabled.", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        trustedAppsCount = trustedAppsCount,
+                        onClearTrustedAppsClick = {
+                            app.trustedAppsStore.clearAll()
+                            trustedAppsCount = 0
+                            Toast.makeText(this, "Local trust exceptions cleared.", Toast.LENGTH_SHORT).show()
                         }
                     )
 
@@ -570,7 +733,150 @@ class MainActivity : ComponentActivity() {
                         },
                         onBackClick = { navigateBack() }
                     )
+
+                    CurrentScreen.WIFI_SECURITY -> WifiSecurityScreen(
+                        auditor = wifiAuditor,
+                        onBackClick = { navigateBack() }
+                    )
                 }
+                }
+
+                // FT-08: Explicit Consent Dialog before Forensic Export
+                pendingExportIsJson?.let { exportJson ->
+                    AlertDialog(
+                        onDismissRequest = { pendingExportIsJson = null },
+                        containerColor = com.biantivirus.security.ui.theme.BgCard,
+                        titleContentColor = com.biantivirus.security.ui.theme.GoldAccent,
+                        textContentColor = com.biantivirus.security.ui.theme.TextPrimary,
+                        title = { Text("Export Forensic Security Report?") },
+                        text = {
+                            Text("This report includes installed package names, SHA-256 hashes, signing certificate fingerprints, permissions, and device model metadata saved locally to app storage.")
+                        },
+                        confirmButton = {
+                            Button(
+                                onClick = {
+                                    pendingExportIsJson = null
+                                    lifecycleScope.launch(Dispatchers.IO) {
+                                        val file = if (exportJson) {
+                                            val json = com.biantivirus.security.storage.ScanReportExporter.exportAppAuditToJson(appScanResults)
+                                            com.biantivirus.security.storage.ScanReportExporter.saveReportToStorage(this@MainActivity, json, isJson = true)
+                                        } else {
+                                            com.biantivirus.security.storage.ScanReportExporter.exportForensicPdf(
+                                                this@MainActivity,
+                                                app.historyDatabase.getRecentScans(),
+                                                appScanResults,
+                                                posture = currentPosture ?: postureAuditor.auditPosture(),
+                                                quarantineCount = quarantineRecords.size
+                                            )
+                                        }
+                                        withContext(Dispatchers.Main) {
+                                            lastExportedReportFile = file
+                                            Toast.makeText(this@MainActivity, "Report saved: ${file.name}", Toast.LENGTH_LONG).show()
+                                        }
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = com.biantivirus.security.ui.theme.GoldAccent,
+                                    contentColor = com.biantivirus.security.ui.theme.BgDarkest
+                                )
+                            ) { Text("Export") }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { pendingExportIsJson = null }) {
+                                Text("Cancel", color = com.biantivirus.security.ui.theme.TextSecondary)
+                            }
+                        }
+                    )
+                }
+
+                // FT-08: Share Exported Report Dialog
+                lastExportedReportFile?.let { reportFile ->
+                    AlertDialog(
+                        onDismissRequest = { lastExportedReportFile = null },
+                        containerColor = com.biantivirus.security.ui.theme.BgCard,
+                        titleContentColor = com.biantivirus.security.ui.theme.GoldAccent,
+                        textContentColor = com.biantivirus.security.ui.theme.TextPrimary,
+                        title = { Text("Forensic Report Ready") },
+                        text = { Text("Saved locally as ${reportFile.name}. Would you like to share it using an Android app?") },
+                        confirmButton = {
+                            Button(
+                                onClick = {
+                                    lastExportedReportFile = null
+                                    try {
+                                        val shareIntent = com.biantivirus.security.storage.ScanReportExporter.createShareIntent(this@MainActivity, reportFile)
+                                        startActivity(Intent.createChooser(shareIntent, "Share Forensic Report"))
+                                    } catch (e: Exception) {
+                                        Toast.makeText(this@MainActivity, "Share failed: ${e.message}", Toast.LENGTH_SHORT).show()
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = com.biantivirus.security.ui.theme.GoldAccent,
+                                    contentColor = com.biantivirus.security.ui.theme.BgDarkest
+                                )
+                            ) { Text("Share") }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { lastExportedReportFile = null }) {
+                                Text("Close", color = com.biantivirus.security.ui.theme.TextSecondary)
+                            }
+                        }
+                    )
+                }
+
+                // FT-07: In-App PIN + Biometric Lock Gate when enabled by user
+                if (appLockEnabled && !isAppUnlocked) {
+                    val logs = remember(appLockError) { appLockManager.getIntruderAlertLogs() }
+                    AlertDialog(
+                        onDismissRequest = {},
+                        containerColor = com.biantivirus.security.ui.theme.BgCard,
+                        titleContentColor = com.biantivirus.security.ui.theme.GoldAccent,
+                        textContentColor = com.biantivirus.security.ui.theme.TextPrimary,
+                        title = { Text("BI Antivirus Locked") },
+                        text = {
+                            androidx.compose.foundation.layout.Column {
+                                Text("Enter your App Lock PIN or use Biometrics to continue.")
+                                OutlinedTextField(
+                                    value = appLockPinInput,
+                                    onValueChange = { if (it.length <= 8 && it.all { c -> c.isDigit() }) appLockPinInput = it },
+                                    label = { Text("PIN") },
+                                    visualTransformation = PasswordVisualTransformation(),
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                                    singleLine = true
+                                )
+                                appLockError?.let { err ->
+                                    Text(err, color = com.biantivirus.security.ui.theme.StatusDanger)
+                                }
+                                if (logs.isNotEmpty()) {
+                                    Text("Recent failed attempt: ${logs.first()}", color = com.biantivirus.security.ui.theme.GoldAccent)
+                                }
+                            }
+                        },
+                        confirmButton = {
+                            Button(
+                                onClick = {
+                                    val verifyRes = appLockManager.verifyPinDetailed(appLockPinInput)
+                                    if (verifyRes.success) {
+                                        isAppUnlocked = true
+                                        appLockPinInput = ""
+                                        appLockError = null
+                                    } else {
+                                        appLockError = verifyRes.message
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = com.biantivirus.security.ui.theme.GoldAccent,
+                                    contentColor = com.biantivirus.security.ui.theme.BgDarkest
+                                )
+                            ) { Text("Unlock") }
+                        },
+                        dismissButton = {
+                            if (canUseBiometricUnlock()) {
+                                TextButton(onClick = { launchBiometricPrompt() }) {
+                                    Text("Biometrics", color = com.biantivirus.security.ui.theme.GoldAccent)
+                                }
+                            }
+                        }
+                    )
                 }
 
                 if (showExitConfirmDialog) {
@@ -602,6 +908,16 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        packageInstallMonitor.register()
+    }
+
+    override fun onStop() {
+        packageInstallMonitor.unregister()
+        super.onStop()
     }
 
     override fun onResume() {
@@ -650,6 +966,8 @@ class MainActivity : ComponentActivity() {
 
         if (isAppScanning) return
         isAppScanning = true
+        appScanState = com.biantivirus.security.core.AppScanState.RUNNING
+        appScanResults = emptyList()
         appScanProgress = null
         app.licenseManager.recordScanPerformed(isDeepScan = false)
         licenseSummary = app.licenseManager.getStatusSummary()
@@ -671,6 +989,7 @@ class MainActivity : ComponentActivity() {
                     app.appScannerEngine.cancelScan()
                 }
                 appScanProgress = progress
+                appScanState = progress.scanState
                 if (notificationGranted && progress.totalCount > 0) {
                     val pct = (progress.scannedCount * 100) / progress.totalCount
                     try {
@@ -692,14 +1011,55 @@ class MainActivity : ComponentActivity() {
             withContext(Dispatchers.Main) {
                 appScanResults = results
                 isAppScanning = false
+                appScanState = if (app.appScannerEngine.isScanCancelled()) {
+                    com.biantivirus.security.core.AppScanState.CANCELLED
+                } else {
+                    com.biantivirus.security.core.AppScanState.COMPLETED
+                }
                 refreshSecurityScore()
                 val threats = results.count { it.verdict == ScanVerdict.THREAT_DETECTED || it.verdict == ScanVerdict.SUSPICIOUS }
                 val msg = if (threats > 0) {
-                    "Audit finished: $threats threat(s) detected across ${results.size} apps!"
+                    "Audit finished: $threats alert(s) detected across ${results.size} apps!"
                 } else {
                     "All ${results.size} installed applications verified clean."
                 }
                 Toast.makeText(this@MainActivity, msg, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun startRecentInstallsScan() {
+        if (isAppScanning) return
+        val sevenDaysAgo = System.currentTimeMillis() - (7L * 24L * 60L * 60L * 1000L)
+        val recentPkgs = try {
+            packageManager.getInstalledPackages(0)
+                .filter { it.firstInstallTime >= sevenDaysAgo || it.lastUpdateTime >= sevenDaysAgo }
+                .map { it.packageName }
+                .toSet()
+        } catch (_: Exception) {
+            emptySet()
+        }
+        if (recentPkgs.isEmpty()) {
+            Toast.makeText(this, "No recently installed/updated apps found in last 7 days.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        isAppScanning = true
+        appScanState = com.biantivirus.security.core.AppScanState.RUNNING
+        appScanResults = emptyList()
+        appScanProgress = null
+        lifecycleScope.launch(Dispatchers.IO) {
+            val results = app.appScannerEngine.scanAllApps(
+                includeSystemApps = false,
+                selectedPackages = recentPkgs
+            ) { progress ->
+                appScanProgress = progress
+            }
+            withContext(Dispatchers.Main) {
+                appScanResults = results
+                isAppScanning = false
+                appScanState = com.biantivirus.security.core.AppScanState.COMPLETED
+                refreshSecurityScore()
+                Toast.makeText(this@MainActivity, "Checked ${results.size} recently installed/updated app(s).", Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -835,7 +1195,16 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch(Dispatchers.IO) {
             try {
                 val uri = Uri.parse(result.filePath)
-                val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                val maxQuarantineBytes = 32 * 1024 * 1024
+                val bytes = contentResolver.openInputStream(uri)?.use { stream ->
+                    com.biantivirus.security.core.CertificateInspector.readStreamBounded(stream, maxQuarantineBytes + 1)
+                }
+                if (bytes != null && bytes.size > maxQuarantineBytes) {
+                    withContext(Dispatchers.Main) {
+                        Toast.makeText(this@MainActivity, "File exceeds 32 MB mobile quarantine vault limit; delete manually.", Toast.LENGTH_LONG).show()
+                    }
+                    return@launch
+                }
                 if (bytes != null) {
                     app.quarantineManager.quarantineBytes(
                         fileName = result.fileName,

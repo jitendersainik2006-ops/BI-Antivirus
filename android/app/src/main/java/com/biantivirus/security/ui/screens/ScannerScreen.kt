@@ -1,6 +1,7 @@
 package com.biantivirus.security.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -17,10 +18,17 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.graphics.drawable.toBitmap
 import com.biantivirus.security.core.AppClassification
 import com.biantivirus.security.core.AppScanProgress
+import com.biantivirus.security.core.AppScanState
 import com.biantivirus.security.core.InstalledAppThreat
 import com.biantivirus.security.model.ScanResult
 import com.biantivirus.security.model.ScanVerdict
@@ -34,12 +42,18 @@ fun ScannerScreen(
     onQuarantineClick: (ScanResult) -> Unit,
     onBackClick: () -> Unit,
     isAppScanning: Boolean = false,
+    appScanState: AppScanState = AppScanState.IDLE,
     appScanProgress: AppScanProgress? = null,
     appScanResults: List<InstalledAppThreat> = emptyList(),
     onStartAppScanClick: () -> Unit = {},
+    onPauseResumeAppScanClick: () -> Unit = {},
     onUninstallAppClick: (String) -> Unit = {},
+    onReviewAppSettingsClick: (String) -> Unit = {},
     onStopAppScanClick: () -> Unit = {},
-    onReportFalsePositiveClick: (InstalledAppThreat) -> Unit = {}
+    onReportFalsePositiveClick: (InstalledAppThreat) -> Unit = {},
+    onTrustAppClick: (InstalledAppThreat) -> Unit = {},
+    onCheckRecentInstallsClick: () -> Unit = {},
+    onExportAuditClick: (Boolean) -> Unit = {}
 ) {
     var selectedTab by remember { mutableIntStateOf(0) } // 0: App Scanner, 1: File Scanner
 
@@ -128,23 +142,42 @@ fun ScannerScreen(
                                     fontSize = 11.sp
                                 )
                             }
-                            Button(
-                                onClick = if (isAppScanning) onStopAppScanClick else onStartAppScanClick,
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = if (isAppScanning) StatusDanger else GoldAccent,
-                                    contentColor = if (isAppScanning) TextPrimary else BgDarkest
-                                ),
-                                shape = RoundedCornerShape(8.dp)
-                            ) {
-                                if (isAppScanning) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(16.dp),
-                                        color = TextPrimary,
-                                        strokeWidth = 2.dp
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Stop Scan", fontSize = 12.sp, maxLines = 1, softWrap = false)
-                                } else {
+                            if (isAppScanning) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    OutlinedButton(
+                                        onClick = onPauseResumeAppScanClick,
+                                        shape = RoundedCornerShape(8.dp),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                                    ) {
+                                        Text(
+                                            text = if (appScanState == AppScanState.PAUSED) "Resume" else "Pause",
+                                            color = GoldAccent,
+                                            fontSize = 11.sp,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                    Button(
+                                        onClick = onStopAppScanClick,
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = StatusDanger,
+                                            contentColor = TextPrimary
+                                        ),
+                                        shape = RoundedCornerShape(8.dp),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                                    ) {
+                                        Text("Stop", fontSize = 11.sp, maxLines = 1, softWrap = false)
+                                    }
+                                }
+                            } else {
+                                Button(
+                                    onClick = onStartAppScanClick,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = GoldAccent,
+                                        contentColor = BgDarkest
+                                    ),
+                                    shape = RoundedCornerShape(8.dp)
+                                ) {
                                     Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text("Scan Apps", fontSize = 12.sp, maxLines = 1, softWrap = false)
@@ -152,9 +185,46 @@ fun ScannerScreen(
                             }
                         }
 
-                        // Live scanning progress bar
+                        if (!isAppScanning) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = onCheckRecentInstallsClick,
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(8.dp)
+                                ) {
+                                    Text("Recent Installs Check", color = GoldAccent, fontSize = 11.sp, maxLines = 1, softWrap = false)
+                                }
+                                if (appScanResults.isNotEmpty()) {
+                                    OutlinedButton(
+                                        onClick = { onExportAuditClick(false) },
+                                        shape = RoundedCornerShape(8.dp)
+                                    ) {
+                                        Text("Export PDF", color = TextSecondary, fontSize = 11.sp, maxLines = 1, softWrap = false)
+                                    }
+                                    OutlinedButton(
+                                        onClick = { onExportAuditClick(true) },
+                                        shape = RoundedCornerShape(8.dp)
+                                    ) {
+                                        Text("JSON", color = TextSecondary, fontSize = 11.sp, maxLines = 1, softWrap = false)
+                                    }
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = "User-triggered check (Android restricts third-party universal real-time pre-install interception). Use File & Storage -> Scan File before installing sideloaded APKs.",
+                                color = TextMuted,
+                                fontSize = 10.sp
+                            )
+                        }
+
+                        // Live scanning progress bar (QA-05: Accurate count, state, and threat tally)
                         AnimatedVisibility(visible = isAppScanning && appScanProgress != null) {
                             appScanProgress?.let { prog ->
+                                val stateLabel = if (prog.scanState == AppScanState.PAUSED) "PAUSED" else "RUNNING"
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -175,14 +245,15 @@ fun ScannerScreen(
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
                                         Text(
-                                            text = "Auditing: ${prog.currentAppName}",
+                                            text = "[$stateLabel] ${prog.currentAppName}",
                                             color = GoldBright,
                                             fontSize = 11.sp,
                                             maxLines = 1,
-                                            modifier = Modifier.weight(1f)
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f).padding(end = 8.dp)
                                         )
                                         Text(
-                                            text = "${prog.scannedCount}/${prog.totalCount} (${(prog.percentage * 100).toInt()}%)",
+                                            text = "${prog.scannedCount}/${prog.totalCount} (${(prog.percentage * 100).toInt()}%) • ${prog.threatCount} alerts",
                                             color = TextSecondary,
                                             fontSize = 11.sp
                                         )
@@ -195,8 +266,35 @@ fun ScannerScreen(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                // Scan Results List
-                if (appScanResults.isEmpty()) {
+                // Scan Results List (QA-05: Never display final audit results while scanning is in progress)
+                if (isAppScanning) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(BgCard)
+                            .border(1.dp, BorderSubtle, RoundedCornerShape(10.dp))
+                            .padding(24.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            CircularProgressIndicator(color = GoldAccent, modifier = Modifier.size(36.dp))
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Text(
+                                text = if (appScanState == AppScanState.PAUSED) "Application Audit Paused" else "Inspecting Installed Applications...",
+                                color = TextPrimary,
+                                fontSize = 14.sp
+                            )
+                            Text(
+                                text = "Results will appear once scanning completes or is stopped.",
+                                color = TextSecondary,
+                                fontSize = 12.sp,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                            )
+                        }
+                    }
+                } else if (appScanResults.isEmpty()) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -226,11 +324,13 @@ fun ScannerScreen(
                         }
                     }
                 } else {
-                    val threatCount = appScanResults.count { it.verdict == ScanVerdict.THREAT_DETECTED || it.verdict == ScanVerdict.SUSPICIOUS }
+                    val threatCount = appScanResults.count { it.classification == AppClassification.MALICIOUS || it.classification == AppClassification.SUSPICIOUS }
+                    val cautionCount = appScanResults.count { it.classification == AppClassification.CAUTION }
+                    val statusTag = if (appScanState == AppScanState.CANCELLED) "CANCELLED (PARTIAL)" else "COMPLETED"
 
                     Text(
-                        text = "AUDIT RESULTS: ${appScanResults.size} APPS SCANNED ($threatCount THREATS)",
-                        color = if (threatCount > 0) StatusThreat else StatusSafe,
+                        text = "$statusTag: ${appScanResults.size} APPS SCANNED • $threatCount ALERTS • $cautionCount CAUTION",
+                        color = if (threatCount > 0) StatusThreat else if (cautionCount > 0) GoldAccent else StatusSafe,
                         fontSize = 11.sp,
                         style = MaterialTheme.typography.labelMedium
                     )
@@ -241,9 +341,24 @@ fun ScannerScreen(
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        items(appScanResults) { app ->
-                            val isThreat = app.verdict == ScanVerdict.THREAT_DETECTED || app.verdict == ScanVerdict.SUSPICIOUS
-                            val itemBorder = if (isThreat) StatusThreat else BorderSubtle
+                        items(appScanResults, key = { it.packageName }) { app ->
+                            var showForensicDetails by remember(app.packageName) { mutableStateOf(false) }
+                            val isMalicious = app.classification == AppClassification.MALICIOUS
+                            val isSuspicious = app.classification == AppClassification.SUSPICIOUS
+                            val isCaution = app.classification == AppClassification.CAUTION
+                            val isAlert = isMalicious || isSuspicious || isCaution
+                            val itemBorder = when {
+                                isMalicious -> StatusThreat
+                                isSuspicious || isCaution -> GoldAccent
+                                else -> BorderSubtle
+                            }
+                            val badgeColor = when (app.classification) {
+                                AppClassification.VERIFIED -> StatusSafe
+                                AppClassification.UNKNOWN -> GoldAccent
+                                AppClassification.CAUTION -> StatusWarning
+                                AppClassification.SUSPICIOUS -> StatusWarning
+                                AppClassification.MALICIOUS -> StatusThreat
+                            }
 
                             Box(
                                 modifier = Modifier
@@ -260,137 +375,153 @@ fun ScannerScreen(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Row(
-                                            modifier = Modifier.weight(1f),
+                                            modifier = Modifier.weight(1f).padding(end = 8.dp),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Icon(
-                                                imageVector = if (isThreat) Icons.Default.Dangerous else Icons.Default.CheckCircle,
-                                                contentDescription = null,
-                                                tint = if (isThreat) StatusThreat else StatusSafe,
-                                                modifier = Modifier.size(20.dp)
+                                            AppIconBadge(
+                                                packageName = app.packageName,
+                                                fallbackIcon = when {
+                                                    isMalicious -> Icons.Default.Dangerous
+                                                    isSuspicious || isCaution -> Icons.Default.Warning
+                                                    else -> Icons.Default.CheckCircle
+                                                },
+                                                fallbackTint = badgeColor
                                             )
                                             Spacer(modifier = Modifier.width(8.dp))
-                                            Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                                            Column(modifier = Modifier.weight(1f)) {
                                                 Text(
                                                     text = app.appName,
                                                     color = TextPrimary,
                                                     fontSize = 13.sp,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis,
                                                     style = MaterialTheme.typography.titleSmall
                                                 )
                                                 Text(
                                                     text = app.packageName,
                                                     color = TextSecondary,
-                                                    fontSize = 10.sp
+                                                    fontSize = 10.sp,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
                                                 )
                                             }
                                         }
 
-                                        if (isThreat) {
-                                            Button(
-                                                onClick = { onUninstallAppClick(app.packageName) },
-                                                colors = ButtonDefaults.buttonColors(
-                                                    containerColor = StatusThreat,
-                                                    contentColor = TextPrimary
-                                                ),
-                                                shape = RoundedCornerShape(6.dp),
-                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                                            ) {
-                                                Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(14.dp))
-                                                Spacer(modifier = Modifier.width(4.dp))
-                                                Text("Uninstall", fontSize = 11.sp)
-                                            }
-                                        } else {
-                                            val badgeColor = when (app.classification) {
-                                                AppClassification.VERIFIED -> StatusSafe
-                                                AppClassification.UNKNOWN -> GoldAccent
-                                                AppClassification.SUSPICIOUS -> StatusWarning
-                                                AppClassification.MALICIOUS -> StatusThreat
-                                            }
-                                            Surface(
-                                                color = badgeColor.copy(alpha = 0.15f),
-                                                shape = RoundedCornerShape(4.dp)
-                                            ) {
-                                                Text(
-                                                    text = app.classification.name,
-                                                    color = badgeColor,
-                                                    fontSize = 10.sp,
-                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                                )
-                                            }
+                                        Surface(
+                                            color = badgeColor.copy(alpha = 0.15f),
+                                            shape = RoundedCornerShape(4.dp)
+                                        ) {
+                                            Text(
+                                                text = app.classification.name,
+                                                color = badgeColor,
+                                                fontSize = 10.sp,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                            )
                                         }
                                     }
 
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Text(
-                                        text = "Source: ${app.provenance.label}  •  Inspected: ${app.inspectedComponents.joinToString(", ").ifBlank { "Package metadata" }}",
+                                        text = "Source: ${app.provenance.label}" + if (app.userTrusted) " • Local Trust Active" else "",
                                         color = TextMuted,
                                         fontSize = 10.sp
                                     )
-                                    app.uninspectedNotes?.let { note ->
+
+                                    if (isAlert) {
+                                        Spacer(modifier = Modifier.height(6.dp))
                                         Text(
-                                            text = "Sandbox Note: $note",
+                                            text = app.explainableReason,
+                                            color = TextSecondary,
+                                            fontSize = 11.sp,
+                                            lineHeight = 14.sp
+                                        )
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Text(
+                                            text = "Recommended: ${app.recommendedAction}",
+                                            color = badgeColor,
+                                            fontSize = 10.sp
+                                        )
+                                        Spacer(modifier = Modifier.height(8.dp))
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            if (app.showUninstallAction) {
+                                                Button(
+                                                    onClick = { onUninstallAppClick(app.packageName) },
+                                                    colors = ButtonDefaults.buttonColors(
+                                                        containerColor = StatusThreat,
+                                                        contentColor = TextPrimary
+                                                    ),
+                                                    shape = RoundedCornerShape(6.dp),
+                                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                                                ) {
+                                                    Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(14.dp))
+                                                    Spacer(modifier = Modifier.width(4.dp))
+                                                    Text("Uninstall", fontSize = 11.sp, maxLines = 1, softWrap = false)
+                                                }
+                                            } else {
+                                                OutlinedButton(
+                                                    onClick = { onReviewAppSettingsClick(app.packageName) },
+                                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                                                ) {
+                                                    Text("Review Permissions", color = GoldAccent, fontSize = 10.sp, maxLines = 1, softWrap = false)
+                                                }
+                                            }
+
+                                            val canLocalTrust = !app.matchedRules.any { it.startsWith("SIG:") } && app.signingCertSha256.isNotBlank()
+                                            if (canLocalTrust) {
+                                                OutlinedButton(
+                                                    onClick = { onTrustAppClick(app) },
+                                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                                                ) {
+                                                    Text("Trust App", color = StatusSafe, fontSize = 10.sp, maxLines = 1, softWrap = false)
+                                                }
+                                            }
+                                            OutlinedButton(
+                                                onClick = { onReportFalsePositiveClick(app) },
+                                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                                            ) {
+                                                Text("Report FP", color = TextSecondary, fontSize = 10.sp, maxLines = 1, softWrap = false)
+                                            }
+                                        }
+                                    }
+
+                                    // QA-06: Collapsible Technical Details / Forensic View (collapsed by default)
+                                    TextButton(
+                                        onClick = { showForensicDetails = !showForensicDetails },
+                                        contentPadding = PaddingValues(horizontal = 0.dp, vertical = 2.dp)
+                                    ) {
+                                        Text(
+                                            text = if (showForensicDetails) "Hide Technical Details ▲" else "Technical Details / Forensic View ▼",
                                             color = GoldAccent,
                                             fontSize = 10.sp
                                         )
                                     }
-
-                                    if (isThreat) {
-                                        Spacer(modifier = Modifier.height(6.dp))
-                                        app.suspiciousComponent?.let { comp ->
-                                            Text(
-                                                text = "Component: $comp",
-                                                color = GoldAccent,
-                                                fontSize = 10.sp
-                                            )
-                                        }
-                                        if (app.confidenceMeaning.isNotBlank()) {
-                                            Text(
-                                                text = app.confidenceMeaning,
-                                                color = TextSecondary,
-                                                fontSize = 10.sp
-                                            )
-                                        }
-                                        OutlinedButton(
-                                            onClick = { onReportFalsePositiveClick(app) },
-                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                    AnimatedVisibility(visible = showForensicDetails) {
+                                        val forensicScroll = rememberScrollState()
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .heightIn(max = 180.dp)
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(BgDarkest.copy(alpha = 0.6f))
+                                                .verticalScroll(forensicScroll)
+                                                .padding(8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(2.dp)
                                         ) {
-                                            Text("Report False Positive", color = GoldAccent, fontSize = 10.sp)
-                                        }
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Text(
-                                                text = "Threat: ${app.threatName ?: "Suspicious Application"}",
-                                                color = StatusThreat,
-                                                fontSize = 11.sp,
-                                                style = MaterialTheme.typography.titleSmall
-                                            )
-                                            Surface(
-                                                color = GoldAccent.copy(alpha = 0.2f),
-                                                shape = RoundedCornerShape(4.dp)
-                                            ) {
-                                                Text(
-                                                    text = "Confidence: ${app.confidenceScore}%",
-                                                    color = GoldBright,
-                                                    fontSize = 10.sp,
-                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                                )
+                                            Text("Inspected: ${app.inspectedComponents.joinToString(", ")}", color = TextSecondary, fontSize = 10.sp)
+                                            Text("SHA-256: ${app.sha256.ifBlank { "Unavailable" }}", color = TextMuted, fontSize = 9.sp)
+                                            Text("Signer Cert: ${app.signingCertSha256.ifBlank { "Unavailable" }}", color = TextMuted, fontSize = 9.sp)
+                                            app.uninspectedNotes?.let { Text("Sandbox: $it", color = GoldAccent, fontSize = 9.sp) }
+                                            app.matchedRules.forEach { rule ->
+                                                Text("• $rule", color = GoldBright, fontSize = 9.sp)
                                             }
-                                        }
-                                        if (app.explainableReason.isNotEmpty()) {
-                                            Spacer(modifier = Modifier.height(3.dp))
-                                            Text(
-                                                text = app.explainableReason,
-                                                color = TextSecondary,
-                                                fontSize = 10.sp,
-                                                lineHeight = 13.sp
-                                            )
-                                        }
-                                        Spacer(modifier = Modifier.height(3.dp))
-                                        app.matchedRules.forEach { rule ->
-                                            Text(" • $rule", color = GoldBright, fontSize = 10.sp)
+                                            if (app.suspiciousPermissions.isNotEmpty()) {
+                                                Text("Sensitive Perms: ${app.suspiciousPermissions.joinToString(", ") { it.substringAfterLast('.') }}", color = TextSecondary, fontSize = 9.sp)
+                                            }
                                         }
                                     }
                                 }
@@ -469,6 +600,7 @@ fun ScannerScreen(
                 if (scanResult != null) {
                     val (verdictColor, verdictIcon) = when (scanResult.verdict) {
                         ScanVerdict.CLEAN -> Pair(StatusSafe, Icons.Default.CheckCircle)
+                        ScanVerdict.CAUTION -> Pair(GoldAccent, Icons.Default.Info)
                         ScanVerdict.SUSPICIOUS -> Pair(StatusWarning, Icons.Default.Warning)
                         ScanVerdict.THREAT_DETECTED -> Pair(StatusThreat, Icons.Default.Dangerous)
                         ScanVerdict.UNSUPPORTED -> Pair(TextSecondary, Icons.Default.Info)
@@ -562,4 +694,36 @@ fun ScannerScreen(
         }
     }
 }
+}
+
+@Composable
+private fun AppIconBadge(
+    packageName: String,
+    fallbackIcon: ImageVector,
+    fallbackTint: Color
+) {
+    val context = LocalContext.current
+    val bitmap = remember(packageName) {
+        try {
+            context.packageManager.getApplicationIcon(packageName).toBitmap(64, 64).asImageBitmap()
+        } catch (_: Exception) {
+            null
+        }
+    }
+    if (bitmap != null) {
+        Image(
+            bitmap = bitmap,
+            contentDescription = packageName,
+            modifier = Modifier
+                .size(28.dp)
+                .clip(RoundedCornerShape(6.dp))
+        )
+    } else {
+        Icon(
+            imageVector = fallbackIcon,
+            contentDescription = null,
+            tint = fallbackTint,
+            modifier = Modifier.size(24.dp)
+        )
+    }
 }

@@ -86,6 +86,7 @@ fun HistoryScreen(
                     items(scans) { scan ->
                         val (vColor, vIcon) = when (scan.verdict) {
                             ScanVerdict.CLEAN -> Pair(StatusSafe, Icons.Default.CheckCircle)
+                            ScanVerdict.CAUTION -> Pair(GoldAccent, Icons.Default.Info)
                             ScanVerdict.SUSPICIOUS -> Pair(StatusWarning, Icons.Default.Warning)
                             ScanVerdict.THREAT_DETECTED -> Pair(StatusThreat, Icons.Default.Dangerous)
                             ScanVerdict.UNSUPPORTED -> Pair(TextSecondary, Icons.Default.Info)

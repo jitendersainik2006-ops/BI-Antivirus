@@ -2,6 +2,7 @@ package com.biantivirus.security.model
 
 enum class ScanVerdict {
     CLEAN,
+    CAUTION,
     THREAT_DETECTED,
     SUSPICIOUS,
     UNSUPPORTED,
@@ -11,7 +12,7 @@ enum class ScanVerdict {
         get() = this == THREAT_DETECTED || this == SUSPICIOUS
 
     val isActionable: Boolean
-        get() = this == THREAT_DETECTED || this == SUSPICIOUS || this == SCAN_ERROR
+        get() = this == THREAT_DETECTED || this == SUSPICIOUS || this == CAUTION || this == SCAN_ERROR
 }
 
 enum class ThreatSeverity {

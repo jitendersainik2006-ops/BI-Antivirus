@@ -21,8 +21,8 @@ android {
         applicationId = "com.biantivirus.security"
         minSdk = 26
         targetSdk = 34
-        versionCode = 20
-        versionName = "2.7.5"
+        versionCode = 21
+        versionName = "2.7.6"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -103,6 +103,8 @@ dependencies {
 
     // Security & Cryptography (AndroidX Security Crypto for KeyStore & EncryptedSharedPreferences)
     implementation("androidx.security:security-crypto:1.1.0-alpha06")
+    implementation("androidx.biometric:biometric:1.1.0")
+    implementation("androidx.fragment:fragment-ktx:1.6.2")
 
     // Genuine Security Analysis Engines (DEX Bytecode Disassembly + X.509/PKCS#7 Certificate Verification)
     implementation("org.smali:dexlib2:2.5.2")

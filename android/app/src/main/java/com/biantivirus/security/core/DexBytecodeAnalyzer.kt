@@ -33,7 +33,21 @@ object DexBytecodeAnalyzer {
     private const val MAX_TOTAL_DEX_BYTES = 40 * 1024 * 1024
     private const val MAX_DEX_FILES = 16
     private val DEX_NAME_REGEX = Regex("""^classes\d*\.dex$""", RegexOption.IGNORE_CASE)
-    private val RAW_IP_URL_REGEX = Regex("""https?://\d{1,3}(?:\.\d{1,3}){3}[:/]""")
+    private val RAW_IP_URL_REGEX = Regex("""https?://(?!127\.0\.0\.1\b|0\.0\.0\.0\b|10\.0\.2\.2\b|169\.254\.)\d{1,3}(?:\.\d{1,3}){3}[:/]""")
+
+    // Standard Android/Kotlin/GMS/Networking SDK prefixes whose legitimate reflection, WebView,
+    // or root-check patterns must not inflate heuristic threat scores for banking/Play apps.
+    private val BENIGN_SDK_PREFIXES = listOf(
+        "Landroidx/", "Lkotlin/", "Lkotlinx/", "Landroid/support/",
+        "Lcom/google/android/gms/", "Lcom/google/android/play/",
+        "Lcom/google/firebase/", "Lcom/google/gson/", "Lcom/google/protobuf/",
+        "Lokhttp3/", "Lokio/", "Lretrofit2/", "Lcom/squareup/",
+        "Lio/reactivex/", "Lorg/apache/", "Lorg/json/"
+    )
+
+    private fun isStandardSdkClass(classDescriptor: String): Boolean {
+        return BENIGN_SDK_PREFIXES.any { classDescriptor.startsWith(it) }
+    }
 
     fun analyzeApkOrDexStream(fileName: String, rawBytes: ByteArray): DexAnalysisResult {
         val lower = fileName.lowercase()
@@ -119,6 +133,16 @@ object DexBytecodeAnalyzer {
         var hasSurveillanceCapture = false
         var hasBulkCipher = false
 
+        var utilityApiScore = 0
+        val MAX_UTILITY_API_SCORE = 15
+
+        fun addUtilityScore(points: Int) {
+            val allowed = (MAX_UTILITY_API_SCORE - utilityApiScore).coerceAtLeast(0)
+            val added = minOf(points, allowed)
+            utilityApiScore += added
+            riskScore += added
+        }
+
         for ((dexName, dexBytes) in dexBuffers) {
             if (dexBytes.size < 32) continue
             val dexFile = try {
@@ -135,6 +159,7 @@ object DexBytecodeAnalyzer {
             for (cls in classes) {
                 inspectedClasses++
                 if (inspectedClasses > 4000) break
+                val isSdkClass = isStandardSdkClass(cls.type)
 
                 val superCls = cls.superclass ?: ""
                 if (superCls == "Landroid/accessibilityservice/AccessibilityService;") {
@@ -158,15 +183,15 @@ object DexBytecodeAnalyzer {
                                 is MethodReference -> {
                                     val target = "${ref.definingClass}->${ref.name}"
                                     when {
-                                        target.startsWith("Ldalvik/system/DexClassLoader;") ||
-                                            target.startsWith("Ldalvik/system/InMemoryDexClassLoader;") -> {
+                                        !isSdkClass && (target.startsWith("Ldalvik/system/DexClassLoader;") ||
+                                            target.startsWith("Ldalvik/system/InMemoryDexClassLoader;")) -> {
                                             if (indicators.add("DEX:DYNAMIC_CODE_LOADER")) {
                                                 evidence.add("[$dexName] Calls dynamic DEX loader: $target")
                                                 riskScore += 10
                                             }
                                         }
-                                        target == "Ljava/lang/Runtime;->exec" ||
-                                            target.startsWith("Ljava/lang/ProcessBuilder;->start") -> {
+                                        !isSdkClass && (target == "Ljava/lang/Runtime;->exec" ||
+                                            target.startsWith("Ljava/lang/ProcessBuilder;->start")) -> {
                                             if (indicators.add("DEX:RUNTIME_SHELL_EXEC")) {
                                                 evidence.add("[$dexName] Invokes shell execution: $target")
                                                 riskScore += 10
@@ -185,27 +210,27 @@ object DexBytecodeAnalyzer {
                                                 riskScore += 15
                                             }
                                         }
-                                        target == "Ljava/lang/Class;->forName" -> hasClassForName = true
-                                        target == "Ljava/lang/reflect/Method;->invoke" -> hasReflectionInvoke = true
-                                        target.startsWith("Landroid/content/ClipboardManager;->getPrimaryClip") -> {
+                                        !isSdkClass && target == "Ljava/lang/Class;->forName" -> hasClassForName = true
+                                        !isSdkClass && target == "Ljava/lang/reflect/Method;->invoke" -> hasReflectionInvoke = true
+                                        !isSdkClass && target.startsWith("Landroid/content/ClipboardManager;->getPrimaryClip") -> {
                                             hasClipboardRead = true
                                             if (indicators.add("DEX:CLIPBOARD_MONITOR")) {
                                                 evidence.add("[$dexName] Reads system clipboard via ClipboardManager")
-                                                riskScore += 5
+                                                addUtilityScore(5)
                                             }
                                         }
-                                        target.startsWith("Landroid/media/MediaRecorder;->start") ||
-                                            target.startsWith("Landroid/hardware/Camera;->open") -> {
+                                        !isSdkClass && (target.startsWith("Landroid/media/MediaRecorder;->start") ||
+                                            target.startsWith("Landroid/hardware/Camera;->open")) -> {
                                             hasSurveillanceCapture = true
                                             if (indicators.add("DEX:AUDIO_CAMERA_CAPTURE")) {
                                                 evidence.add("[$dexName] Invokes audio/camera capture ($target)")
-                                                riskScore += 5
+                                                addUtilityScore(5)
                                             }
                                         }
-                                        target.startsWith("Landroid/webkit/WebView;->addJavascriptInterface") -> {
+                                        !isSdkClass && target.startsWith("Landroid/webkit/WebView;->addJavascriptInterface") -> {
                                             if (indicators.add("DEX:WEBVIEW_JS_BRIDGE")) {
                                                 evidence.add("[$dexName] Exposes Java object to WebView JS bridge")
-                                                riskScore += 5
+                                                addUtilityScore(5)
                                             }
                                         }
                                         target.startsWith("Ljavax/crypto/Cipher;->getInstance") -> {
@@ -214,16 +239,18 @@ object DexBytecodeAnalyzer {
                                     }
                                 }
                                 is StringReference -> {
-                                    val s = ref.string
-                                    if (s.length in 12..180 && RAW_IP_URL_REGEX.containsMatchIn(s)) {
-                                        if (indicators.add("DEX:HARDCODED_RAW_IP_URL")) {
-                                            evidence.add("[$dexName] Hardcoded raw IP URL in bytecode: ${s.take(64)}")
-                                            riskScore += 15
-                                        }
-                                    } else if (s.contains("/system/xbin/su") || s.contains("/system/bin/su")) {
-                                        if (indicators.add("DEX:ROOT_BINARY_PROBE")) {
-                                            evidence.add("[$dexName] Bytecode probes for su root binary")
-                                            riskScore += 5
+                                    if (!isSdkClass) {
+                                        val s = ref.string
+                                        if (s.length in 12..180 && RAW_IP_URL_REGEX.containsMatchIn(s)) {
+                                            if (indicators.add("DEX:HARDCODED_RAW_IP_URL")) {
+                                                evidence.add("[$dexName] Hardcoded raw IP URL in bytecode: ${s.take(64)}")
+                                                riskScore += 15
+                                            }
+                                        } else if (s.contains("/system/xbin/su") || s.contains("/system/bin/su")) {
+                                            // Root detection is common in banking/UPI apps; log as forensic note only (0 risk score)
+                                            if (indicators.add("DEX:ROOT_BINARY_PROBE")) {
+                                                evidence.add("[$dexName] Bytecode probes for su root binary (common in banking root checks)")
+                                            }
                                         }
                                     }
                                 }

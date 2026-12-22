@@ -105,4 +105,166 @@ object ScanReportExporter {
         file.writeText(content, Charsets.UTF_8)
         return file
     }
+
+    fun exportAppAuditToJson(
+        appThreats: List<com.biantivirus.security.core.InstalledAppThreat>,
+        deviceInfo: String = "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} (Android ${android.os.Build.VERSION.RELEASE})"
+    ): String {
+        val root = JSONObject()
+        root.put("reportType", "BI_ANTIVIRUS_FORENSIC_APP_AUDIT")
+        root.put("reportVersion", "2.7.6")
+        root.put("generatedAt", dateFormat.format(Date()))
+        root.put("deviceContext", deviceInfo)
+        root.put("totalAppsEvaluated", appThreats.size)
+        val arr = JSONArray()
+        for (app in appThreats) {
+            val obj = JSONObject()
+            obj.put("appName", app.appName)
+            obj.put("packageName", app.packageName)
+            obj.put("versionName", app.versionName)
+            obj.put("sha256", app.sha256)
+            obj.put("signingCertSha256", app.signingCertSha256)
+            obj.put("classification", app.classification.name)
+            obj.put("verdict", app.verdict.name)
+            obj.put("provenance", app.provenance.label)
+            obj.put("suspiciousPermissions", JSONArray(app.suspiciousPermissions))
+            obj.put("evidence", JSONArray(app.evidence))
+            arr.put(obj)
+        }
+        root.put("applications", arr)
+        return root.toString(2)
+    }
+
+    fun exportForensicPdf(
+        context: Context,
+        scanResults: List<ScanResult>,
+        appThreats: List<com.biantivirus.security.core.InstalledAppThreat> = emptyList(),
+        posture: com.biantivirus.security.model.DevicePosture? = null,
+        quarantineCount: Int = 0,
+        deviceInfo: String = "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} (Android ${android.os.Build.VERSION.RELEASE})"
+    ): File {
+        val reportsDir = File(context.filesDir, "reports")
+        if (!reportsDir.exists()) reportsDir.mkdirs()
+        val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+        val pdfFile = File(reportsDir, "forensic_report_$timestamp.pdf")
+
+        val doc = android.graphics.pdf.PdfDocument()
+        val bannerPaint = android.graphics.Paint().apply {
+            color = android.graphics.Color.rgb(10, 10, 12)
+            style = android.graphics.Paint.Style.FILL
+        }
+        val brandPaint = android.graphics.Paint().apply {
+            textSize = 15f
+            isFakeBoldText = true
+            color = android.graphics.Color.rgb(212, 175, 55)
+        }
+        val titlePaint = android.graphics.Paint().apply {
+            textSize = 12f
+            isFakeBoldText = true
+            color = android.graphics.Color.BLACK
+        }
+        val bodyPaint = android.graphics.Paint().apply {
+            textSize = 9.5f
+            color = android.graphics.Color.DKGRAY
+        }
+
+        var pageNumber = 1
+        var page = doc.startPage(android.graphics.pdf.PdfDocument.PageInfo.Builder(595, 842, pageNumber).create())
+        var canvas = page.canvas
+        var y = 70f
+
+        fun drawHeader(pNum: Int) {
+            canvas.drawRect(0f, 0f, 595f, 52f, bannerPaint)
+            canvas.drawText("BLACK INTEL • BI ANTIVIRUS FORENSIC REPORT (Page $pNum)", 36f, 32f, brandPaint)
+        }
+
+        fun ensureSpace(needed: Float) {
+            if (y + needed > 800f) {
+                doc.finishPage(page)
+                pageNumber++
+                page = doc.startPage(android.graphics.pdf.PdfDocument.PageInfo.Builder(595, 842, pageNumber).create())
+                canvas = page.canvas
+                drawHeader(pageNumber)
+                y = 74f
+            }
+        }
+
+        drawHeader(pageNumber)
+        canvas.drawText("Generated: ${dateFormat.format(Date())} | Device: $deviceInfo", 40f, y, bodyPaint)
+        y += 16f
+        canvas.drawText("File Scans: ${scanResults.size} | App Audits: ${appThreats.size} | Quarantined Items: $quarantineCount", 40f, y, bodyPaint)
+        y += 18f
+
+        posture?.let { p ->
+            ensureSpace(44f)
+            canvas.drawText("Device Security Posture", 40f, y, titlePaint)
+            y += 14f
+            canvas.drawText(
+                "Score: ${p.overallScore}/100 (${p.statusText}) | OS: ${p.osVersion} | Checks: ${p.checks.size}",
+                40f,
+                y,
+                bodyPaint
+            )
+            y += 18f
+        }
+
+        if (appThreats.isNotEmpty()) {
+            ensureSpace(22f)
+            canvas.drawText("Installed Application Security Findings", 40f, y, titlePaint)
+            y += 16f
+        }
+        for (app in appThreats) {
+            ensureSpace(32f)
+            canvas.drawText(
+                "${app.appName} (${app.packageName}) — ${app.classification.name} [${app.provenance.label}]",
+                40f,
+                y,
+                bodyPaint
+            )
+            y += 13f
+            canvas.drawText(
+                "  SHA-256: ${app.sha256.take(24)}... | Cert: ${app.signingCertSha256.take(20)}...",
+                40f,
+                y,
+                bodyPaint
+            )
+            y += 16f
+        }
+
+        if (scanResults.isNotEmpty()) {
+            ensureSpace(22f)
+            canvas.drawText("File & Storage Scan Findings", 40f, y, titlePaint)
+            y += 16f
+        }
+        for (scan in scanResults) {
+            ensureSpace(18f)
+            canvas.drawText(
+                "File: ${scan.fileName} — ${scan.verdict.name} (${scan.severity.name}) | ${scan.sha256.take(20)}...",
+                40f,
+                y,
+                bodyPaint
+            )
+            y += 14f
+        }
+
+        doc.finishPage(page)
+        pdfFile.outputStream().use { doc.writeTo(it) }
+        doc.close()
+        return pdfFile
+    }
+
+    fun createShareIntent(context: Context, reportFile: File): android.content.Intent {
+        val uri = androidx.core.content.FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            reportFile
+        )
+        val mime = if (reportFile.extension.equals("pdf", ignoreCase = true)) "application/pdf" else "application/json"
+        return android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+            type = mime
+            putExtra(android.content.Intent.EXTRA_STREAM, uri)
+            putExtra(android.content.Intent.EXTRA_SUBJECT, "BI Antivirus Forensic Security Report")
+            addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+    }
 }

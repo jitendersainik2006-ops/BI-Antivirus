@@ -13,6 +13,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -32,7 +35,15 @@ fun SettingsScreen(
     permissionItems: List<PermissionAuditItem> = emptyList(),
     onRequestPermissionClick: (String) -> Unit = {},
     onOpenSystemSettingsClick: () -> Unit = {},
-    onAppearanceChanged: (String, String, Boolean) -> Unit = { _, _, _ -> }
+    onAppearanceChanged: (String, String, Boolean) -> Unit = { _, _, _ -> },
+    intelVersion: String = "2026.12.0",
+    intelLastStatus: String = "Built-in offline catalog active",
+    isSyncingIntel: Boolean = false,
+    onSyncIntelClick: () -> Unit = {},
+    appLockEnabled: Boolean = false,
+    onConfigureAppLockClick: (String?) -> Unit = {},
+    trustedAppsCount: Int = 0,
+    onClearTrustedAppsClick: () -> Unit = {}
 ) {
     var heuristicEnabled by remember { mutableStateOf(prefs.isHeuristicEnabled) }
     var autoQuarantine by remember { mutableStateOf(prefs.isAutoQuarantine) }
@@ -262,6 +273,95 @@ fun SettingsScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text("Reset to Default", color = GoldAccent, fontSize = 12.sp)
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(24.dp))
+
+            // Threat Intelligence Sync & App Lock & Trusted Apps (FT-05, FT-07, QA-07)
+            Text(
+                text = "THREAT INTEL, APP LOCK & TRUST RULES",
+                color = TextSecondary,
+                fontSize = 12.sp,
+                style = MaterialTheme.typography.labelMedium
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            var pinInput by remember { mutableStateOf("") }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(BgCard)
+                    .border(1.dp, BorderSubtle, RoundedCornerShape(12.dp))
+                    .padding(16.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("Signed Threat Intelligence Sync", color = TextPrimary, fontSize = 14.sp)
+                    Text("Catalog: $intelVersion • $intelLastStatus", color = TextSecondary, fontSize = 11.sp)
+                    OutlinedButton(
+                        onClick = onSyncIntelClick,
+                        enabled = !isSyncingIntel,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = if (isSyncingIntel) "Syncing..." else "Sync Signed Threat Intel Now",
+                            color = GoldAccent,
+                            fontSize = 12.sp
+                        )
+                    }
+
+                    HorizontalDivider(color = BorderSubtle)
+
+                    Text("App Lock (In-App PIN)", color = TextPrimary, fontSize = 14.sp)
+                    Text(
+                        text = if (appLockEnabled) "Enabled (protects BI Antivirus entry)" else "Disabled",
+                        color = if (appLockEnabled) StatusSafe else TextSecondary,
+                        fontSize = 11.sp
+                    )
+                    if (!appLockEnabled) {
+                        OutlinedTextField(
+                            value = pinInput,
+                            onValueChange = { if (it.length <= 8 && it.all { c -> c.isDigit() }) pinInput = it },
+                            label = { Text("Enter 4-8 digit PIN", fontSize = 12.sp) },
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Button(
+                            onClick = {
+                                if (pinInput.length >= 4) {
+                                    onConfigureAppLockClick(pinInput)
+                                    pinInput = ""
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = GoldAccent, contentColor = BgDarkest)
+                        ) {
+                            Text("Enable PIN Lock", fontSize = 12.sp)
+                        }
+                    } else {
+                        OutlinedButton(onClick = { onConfigureAppLockClick(null) }) {
+                            Text("Disable PIN Lock", color = StatusDanger, fontSize = 12.sp)
+                        }
+                    }
+
+                    HorizontalDivider(color = BorderSubtle)
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Local Trusted Apps ($trustedAppsCount)", color = TextPrimary, fontSize = 14.sp)
+                            Text("Certificate-pinned heuristic exceptions", color = TextSecondary, fontSize = 11.sp)
+                        }
+                        if (trustedAppsCount > 0) {
+                            OutlinedButton(onClick = onClearTrustedAppsClick) {
+                                Text("Clear", color = GoldAccent, fontSize = 11.sp)
+                            }
+                        }
                     }
                 }
             }

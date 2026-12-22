@@ -19,8 +19,17 @@ import java.util.zip.ZipFile
 enum class AppClassification {
     VERIFIED,
     UNKNOWN,
+    CAUTION,
     SUSPICIOUS,
     MALICIOUS
+}
+
+enum class AppScanState {
+    IDLE,
+    RUNNING,
+    PAUSED,
+    CANCELLED,
+    COMPLETED
 }
 
 enum class AppProvenance(val label: String) {
@@ -58,7 +67,10 @@ data class InstalledAppThreat(
     val inspectedComponents: List<String> = emptyList(),
     val uninspectedNotes: String? = null,
     val suspiciousComponent: String? = null,
-    val confidenceMeaning: String = ""
+    val confidenceMeaning: String = "",
+    val isDualUseTool: Boolean = false,
+    val showUninstallAction: Boolean = false,
+    val userTrusted: Boolean = false
 )
 
 data class AppScanProgress(
@@ -67,14 +79,18 @@ data class AppScanProgress(
     val scannedCount: Int,
     val totalCount: Int,
     val threatCount: Int,
-    val percentage: Float
+    val percentage: Float,
+    val scanState: AppScanState = AppScanState.RUNNING
 )
 
 class AppScannerEngine(
     private val context: Context? = null,
     private val signatureDb: SignatureDatabase,
     private val historyDb: ScanHistoryDatabase? = null,
-    private val installerLookup: ((String) -> String?)? = null
+    private val installerLookup: ((String) -> String?)? = null,
+    private val trustedAppsStore: com.biantivirus.security.storage.TrustedAppsStore? = null,
+    private val trustedSigners: Map<String, Set<String>> = TRUSTED_OFFICIAL_SIGNERS,
+    private val certHistoryLookup: ((PackageInfo) -> List<String>)? = null
 ) {
 
     @Volatile
@@ -143,7 +159,8 @@ class AppScannerEngine(
             if (selectedPackages != null) {
                 pkg.packageName in selectedPackages
             } else {
-                val isSystem = (pkg.applicationInfo?.flags?.and(ApplicationInfo.FLAG_SYSTEM) ?: 0) != 0
+                val pkgFlags = pkg.applicationInfo?.flags ?: 0
+                val isSystem = (pkgFlags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0
                 includeSystemApps || !isSystem
             }
         }
@@ -158,6 +175,17 @@ class AppScannerEngine(
                 break
             }
             while (pauseRequested.get() && !cancelRequested.get() && !Thread.currentThread().isInterrupted) {
+                onProgress?.invoke(
+                    AppScanProgress(
+                        currentAppName = "Paused",
+                        currentPackageName = pkg.packageName,
+                        scannedCount = scanned,
+                        totalCount = total,
+                        threatCount = threatsFound,
+                        percentage = if (total > 0) scanned.toFloat() / total.toFloat() else 0f,
+                        scanState = AppScanState.PAUSED
+                    )
+                )
                 try {
                     Thread.sleep(150)
                 } catch (_: InterruptedException) {
@@ -184,7 +212,13 @@ class AppScannerEngine(
                 pkg.packageName
             }
 
+            val threat = scanPackage(pkg, appName)
             scanned++
+            if (threat.verdict == ScanVerdict.THREAT_DETECTED || threat.verdict == ScanVerdict.SUSPICIOUS) {
+                threatsFound++
+            }
+            results.add(threat)
+
             val progressPercent = if (total > 0) scanned.toFloat() / total.toFloat() else 1.0f
             onProgress?.invoke(
                 AppScanProgress(
@@ -193,17 +227,10 @@ class AppScannerEngine(
                     scannedCount = scanned,
                     totalCount = total,
                     threatCount = threatsFound,
-                    percentage = progressPercent
+                    percentage = progressPercent,
+                    scanState = AppScanState.RUNNING
                 )
             )
-
-            val threat = scanPackage(pkg, appName)
-            if (threat.verdict == ScanVerdict.THREAT_DETECTED || threat.verdict == ScanVerdict.SUSPICIOUS) {
-                threatsFound++
-                results.add(threat)
-            } else {
-                results.add(threat)
-            }
         }
 
         return results
@@ -211,7 +238,9 @@ class AppScannerEngine(
 
     fun scanPackage(pkg: PackageInfo, appName: String): InstalledAppThreat {
         val appInfo = pkg.applicationInfo
-        val isSystem = (appInfo?.flags?.and(ApplicationInfo.FLAG_SYSTEM) ?: 0) != 0
+        val appFlags = appInfo?.flags ?: 0
+        val isSystem = (appFlags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0
+        val isUpdatedSystemApp = (appFlags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
         val apkPath = appInfo?.sourceDir ?: ""
         val apkFile = File(apkPath)
         val apkSize = if (apkFile.exists()) apkFile.length() else 0L
@@ -260,18 +289,27 @@ class AppScannerEngine(
                 matchedRules = listOf("SIG:EXACT_HASH_MATCH (${sigMatch.id})"),
                 suspiciousPermissions = emptyList(),
                 confidenceScore = 99,
-                explainableReason = "Exact cryptographic hash match found in Black Intel threat intelligence database (${sigMatch.id}). Confirmed malicious package signature."
+                explainableReason = "Exact cryptographic hash match found in Black Intel threat intelligence database (${sigMatch.id}). Confirmed malicious package signature.",
+                showUninstallAction = true
             )
             recordThreatInHistory(threat)
             return threat
         }
 
-        // 2. Application Provenance, Permissions & Multi-Indicator Behavioral Profiling
+        // 2. Application Provenance, Signing Lineage, Permissions & Multi-Indicator Behavioral Profiling
         val installerPkg = getInstallerPackage(pkg.packageName)
         val provenance = classifyProvenance(installerPkg, isSystem)
         val isTrustedStoreOrSystem = provenance == AppProvenance.PLAY_STORE ||
             provenance == AppProvenance.RECOGNIZED_STORE ||
             provenance == AppProvenance.SYSTEM_PRELOAD
+
+        val certSha256 = extractSigningCertSha256(pkg)
+        val certHistorySha256s = extractSigningCertHistorySha256(pkg)
+        val certHistoryCount = extractSigningHistoryCount(pkg)
+        val trustedExpectedSet = trustedSigners[pkg.packageName]
+        val hasPinnedPublisherCert = trustedExpectedSet != null &&
+            (certSha256.lowercase() in trustedExpectedSet || certHistorySha256s.any { it in trustedExpectedSet })
+        val isDualUseRemoteTool = pkg.packageName in DUAL_USE_REMOTE_ACCESS_PACKAGES
 
         val requested = pkg.requestedPermissions?.toList() ?: emptyList()
         val suspiciousPerms = requested.filter { it in DANGEROUS_PERMISSIONS }
@@ -300,8 +338,18 @@ class AppScannerEngine(
         var reason = "No known malware signatures or multi-indicator malicious behaviors detected."
 
         // Sideloaded / Unverified-Source Multi-Permission Abuse Profiles
-        // Play Store, Recognized Store, and System apps are NOT flagged by permissions alone.
-        if (!isTrustedStoreOrSystem) {
+        // Play Store, Recognized Store, System/OEM apps, and pinned publishers are NOT flagged by permissions alone.
+        // Dual-use remote access tools (AnyDesk, TeamViewer) receive CAUTION instead of Trojan verdict unless independent malware evidence exists.
+        if (isDualUseRemoteTool && !hasSms) {
+            verdict = ScanVerdict.CAUTION
+            threatName = "Tool.RemoteAccess.DualUse"
+            threatFamily = "DualUseTool"
+            severity = ThreatSeverity.LOW
+            confidence = 55
+            suspiciousComponent = "Remote Support / Screen-Control Tool"
+            matchedRules.add("CAUTION:DUAL_USE_REMOTE_ACCESS (${pkg.packageName})")
+            reason = "Legitimate remote-access tool that can view or control your screen. Never install or share access codes with strangers claiming to be bank/tech support."
+        } else if (!isTrustedStoreOrSystem && !hasPinnedPublisherCert) {
             if (hasAccessibility && (hasOverlay || hasSms)) {
                 verdict = ScanVerdict.THREAT_DETECTED
                 threatName = "Trojan.AndroidOS.Banker.Heur"
@@ -336,7 +384,7 @@ class AppScannerEngine(
         val isDebuggable = (appInfo?.flags?.and(ApplicationInfo.FLAG_DEBUGGABLE) ?: 0) != 0
         val targetSdk = appInfo?.targetSdkVersion ?: 34
 
-        if (!isSystem && isDebuggable && !isTrustedStoreOrSystem) {
+        if (!isSystem && isDebuggable && !isTrustedStoreOrSystem && !hasPinnedPublisherCert) {
             matchedRules.add("UPDATE_SEC:DEBUGGABLE_APK")
             if (verdict == ScanVerdict.CLEAN) {
                 verdict = ScanVerdict.SUSPICIOUS
@@ -353,22 +401,28 @@ class AppScannerEngine(
         }
 
         // 4. Signing Certificate Identity, History & Repackaging Check
-        val certSha256 = extractSigningCertSha256(pkg)
-        val certHistoryCount = extractSigningHistoryCount(pkg)
         inspectedComponents.add("Signing Certificate (${if (certSha256.isNotEmpty()) certSha256.take(12) + "..." else "Unavailable"})")
-        val trustedExpected = TRUSTED_OFFICIAL_SIGNERS[pkg.packageName]
+        if (isUpdatedSystemApp) {
+            inspectedComponents.add("Updated System App (OEM/OS)")
+        }
         val evidence = mutableListOf<String>()
         evidence.add("PROVENANCE:${provenance.label}")
+        if (certHistoryCount > 1) {
+            evidence.add("CERT_LINEAGE:${certHistoryCount}_SIGNERS")
+        }
         evidence.addAll(matchedRules)
 
         var classification = when (verdict) {
             ScanVerdict.THREAT_DETECTED -> AppClassification.MALICIOUS
             ScanVerdict.SUSPICIOUS -> AppClassification.SUSPICIOUS
+            ScanVerdict.CAUTION -> AppClassification.CAUTION
             else -> AppClassification.UNKNOWN
         }
 
-        if (trustedExpected != null && certSha256.isNotEmpty()) {
-            if (!certSha256.equals(trustedExpected, ignoreCase = true)) {
+        var isCertMismatchClone = false
+        if (trustedExpectedSet != null && certSha256.isNotEmpty()) {
+            if (!hasPinnedPublisherCert) {
+                isCertMismatchClone = true
                 verdict = ScanVerdict.THREAT_DETECTED
                 classification = AppClassification.MALICIOUS
                 threatName = "Trojan.AndroidOS.RepackagedClone"
@@ -379,16 +433,18 @@ class AppScannerEngine(
                 val cloneRule = "SIG:REPACKAGED_CLONE_CERT_MISMATCH"
                 matchedRules.add(cloneRule)
                 evidence.add(cloneRule)
-                reason = "Package '${pkg.packageName}' signing certificate ($certSha256) does not match the official publisher signature. Likely repackaged or cloned."
-            } else if (verdict == ScanVerdict.CLEAN) {
-                classification = AppClassification.VERIFIED
-                confidence = 95
+                reason = "Package '${pkg.packageName}' signing certificate ($certSha256) does not match the official publisher signature or rotation lineage. Likely repackaged or cloned."
+            } else if (verdict == ScanVerdict.CLEAN || verdict == ScanVerdict.CAUTION) {
+                if (verdict == ScanVerdict.CLEAN) {
+                    classification = AppClassification.VERIFIED
+                    confidence = 95
+                }
                 evidence.add("CERT:OFFICIAL_PUBLISHER_VERIFIED")
             }
         } else if (isSystem && certSha256.isNotEmpty() && verdict == ScanVerdict.CLEAN) {
             classification = AppClassification.VERIFIED
             confidence = 85
-            evidence.add("SYSTEM_SIGNED_PACKAGE")
+            evidence.add(if (isUpdatedSystemApp) "UPDATED_SYSTEM_SIGNED_PACKAGE" else "SYSTEM_SIGNED_PACKAGE")
         } else if (isTrustedStoreOrSystem && verdict == ScanVerdict.CLEAN) {
             // Provenance alone does NOT prove publisher identity; preserve UNKNOWN when unpinned
             classification = AppClassification.UNKNOWN
@@ -442,10 +498,27 @@ class AppScannerEngine(
             }
 
             // Corroborated Behavioral + DEX Rules (require multiple independent indicators; never a single API/permission)
+            // Skip ordinary DEX/SDK heuristics for dual-use remote tools unless critical SMS/ransomware combo appears,
+            // and never flag verified-certificate banking/Play/system apps from SDK patterns alone.
             val hasMaliciousDexCombo = dexAudit.dexFound && dexAudit.apiCombinations.isNotEmpty()
             val hasHighDexRisk = dexAudit.dexFound && dexAudit.riskScore >= 60
 
-            if (hasMaliciousDexCombo && hasAccessibility && (hasOverlay || hasSms)) {
+            val hasSevereMaliciousCombo = dexAudit.dexFound && dexAudit.apiCombinations.any {
+                it == "COMBO:DROPPER_SMS_LOADER" || it == "COMBO:SURVEILLANCE_SPYWARE" || it == "COMBO:RANSOMWARE_FILE_LOCKER"
+            }
+
+            if (hasSevereMaliciousCombo && isDualUseRemoteTool) {
+                verdict = ScanVerdict.THREAT_DETECTED
+                classification = AppClassification.MALICIOUS
+                threatName = "Trojan.AndroidOS.RepackagedRemoteTool"
+                threatFamily = "Trojan"
+                severity = ThreatSeverity.CRITICAL
+                confidence = maxOf(85, dexAudit.riskScore)
+                suspiciousComponent = "DEX Bytecode (${dexAudit.apiCombinations.joinToString()})"
+                matchedRules.addAll(dexAudit.apiCombinations)
+                evidence.addAll(dexAudit.evidence)
+                reason = "Remote-access package contains independent high-risk malicious DEX payloads (${dexAudit.apiCombinations.joinToString()})."
+            } else if (hasMaliciousDexCombo && hasAccessibility && (hasOverlay || hasSms) && !hasPinnedPublisherCert && !isDualUseRemoteTool) {
                 verdict = ScanVerdict.THREAT_DETECTED
                 classification = AppClassification.MALICIOUS
                 threatName = "Trojan.AndroidOS.Banker.MultiLayer"
@@ -469,7 +542,9 @@ class AppScannerEngine(
                 matchedRules.addAll(dexAudit.apiCombinations)
                 evidence.addAll(dexAudit.evidence)
                 reason = "Corroborated multi-layer detection: malicious DEX combination paired with DeviceAdmin and SMS access."
-            } else if (hasMaliciousDexCombo || (hasHighDexRisk && !isTrustedStoreOrSystem)) {
+            } else if ((hasMaliciousDexCombo && !hasPinnedPublisherCert && !isDualUseRemoteTool && !isTrustedStoreOrSystem) ||
+                (hasHighDexRisk && !isTrustedStoreOrSystem && !hasPinnedPublisherCert && !isDualUseRemoteTool)
+            ) {
                 matchedRules.addAll(dexAudit.indicators)
                 matchedRules.addAll(dexAudit.apiCombinations)
                 evidence.addAll(dexAudit.evidence)
@@ -483,7 +558,7 @@ class AppScannerEngine(
                     suspiciousComponent = dexAudit.dexFilesAnalyzed.joinToString()
                     reason = "Multi-indicator Dalvik bytecode analysis detected correlated risk patterns: ${dexAudit.evidence.take(2).joinToString("; ")}"
                 }
-            } else if (embeddedPayloads.isNotEmpty() && !isTrustedStoreOrSystem && dexAudit.riskScore >= 25) {
+            } else if (embeddedPayloads.isNotEmpty() && !isTrustedStoreOrSystem && !hasPinnedPublisherCert && dexAudit.riskScore >= 25) {
                 matchedRules.add("STATIC:CORROBORATED_EMBEDDED_PAYLOAD (${embeddedPayloads.joinToString()})")
                 evidence.addAll(embeddedPayloads.map { "EMBEDDED_ASSET:$it" })
                 if (verdict == ScanVerdict.CLEAN) {
@@ -496,22 +571,49 @@ class AppScannerEngine(
                     suspiciousComponent = "assets/${embeddedPayloads.first()}"
                     reason = "Sideloaded APK contains hidden executable/DEX/APK payloads inside assets/ alongside suspicious bytecode indicators: ${embeddedPayloads.joinToString()}"
                 }
+            } else if (dexAudit.dexFound) {
+                evidence.addAll(dexAudit.indicators.take(6))
             }
+        }
+
+        // Local User Trust / Ignore Check (scoped strictly to packageName + signingCertSha256;
+        // NEVER suppresses known malware hash or repackaged clone certificate mismatches)
+        var userTrusted = false
+        if (!isCertMismatchClone &&
+            (verdict == ScanVerdict.SUSPICIOUS || verdict == ScanVerdict.CAUTION ||
+                (verdict == ScanVerdict.THREAT_DETECTED && !matchedRules.any { it.startsWith("SIG:") })) &&
+            trustedAppsStore?.isAppTrusted(pkg.packageName, certSha256) == true
+        ) {
+            userTrusted = true
+            verdict = ScanVerdict.CLEAN
+            classification = if (hasPinnedPublisherCert || isSystem) AppClassification.VERIFIED else AppClassification.UNKNOWN
+            threatName = null
+            threatFamily = null
+            severity = ThreatSeverity.NONE
+            reason = "Heuristic/caution alert suppressed by local user trust rule for this verified signing certificate."
+            evidence.add("LOCAL_TRUST_POLICY_APPLIED")
         }
 
         val confidenceMeaning = when {
             classification == AppClassification.MALICIOUS -> "High confidence ($confidence%): Strong multi-indicator or cryptographic evidence of malware/tampering."
-            classification == AppClassification.SUSPICIOUS -> "Moderate confidence ($confidence%): Multiple independent risk indicators require manual review."
-            classification == AppClassification.VERIFIED -> "Verified ($confidence%): Publisher/store provenance and signing integrity checked with zero malicious indicators."
+            classification == AppClassification.SUSPICIOUS -> "Moderate confidence ($confidence%): Risk indicators require permission/source review before taking action."
+            classification == AppClassification.CAUTION -> "Dual-use caution ($confidence%): Legitimate remote-access or admin tool; verify you initiated its use."
+            classification == AppClassification.VERIFIED -> "Verified ($confidence%): Publisher/system signing integrity checked with zero malicious indicators."
             else -> "Informational: Insufficient evidence to verify publisher, and zero malicious indicators detected."
         }
 
         val recommendedAction = when (classification) {
             AppClassification.MALICIOUS -> "Uninstall this application manually via Android Settings and do not grant sensitive permissions."
-            AppClassification.SUSPICIOUS -> "Review permissions, verify the install source, or rescan manually before continuing to use this app."
+            AppClassification.SUSPICIOUS -> "Review permissions in App Settings and verify the install source before continuing to use this app."
+            AppClassification.CAUTION -> "Legitimate dual-use tool. Keep only if you actively use it and never share access with unknown callers."
             AppClassification.VERIFIED -> "Verified package. No action required."
             AppClassification.UNKNOWN -> "No malicious indicators found (unverified third-party signer). Keep app updated from trusted sources."
         }
+
+        val showUninstall = classification == AppClassification.MALICIOUS && (
+            confidence >= 98 ||
+                matchedRules.any { it.startsWith("SIG:EXACT_HASH_MATCH") || it.startsWith("SIG:REPACKAGED_CLONE_CERT_MISMATCH") }
+            )
 
         val result = InstalledAppThreat(
             packageName = pkg.packageName,
@@ -540,7 +642,10 @@ class AppScannerEngine(
             inspectedComponents = inspectedComponents,
             uninspectedNotes = uninspectedNotes,
             suspiciousComponent = suspiciousComponent,
-            confidenceMeaning = confidenceMeaning
+            confidenceMeaning = confidenceMeaning,
+            isDualUseTool = isDualUseRemoteTool,
+            showUninstallAction = showUninstall,
+            userTrusted = userTrusted
         )
 
         if (verdict != ScanVerdict.CLEAN) {
@@ -618,6 +723,7 @@ class AppScannerEngine(
     }
 
     fun extractSigningCertSha256(pkg: PackageInfo): String {
+        certHistoryLookup?.invoke(pkg)?.firstOrNull()?.let { return it }
         return try {
             val sigBytes = extractSigningCertBytes(pkg) ?: return ""
             val digest = MessageDigest.getInstance("SHA-256").digest(sigBytes)
@@ -644,6 +750,28 @@ class AppScannerEngine(
             "com.android.shell" -> AppProvenance.SIDELOADED
             null -> AppProvenance.UNKNOWN
             else -> AppProvenance.SIDELOADED
+        }
+    }
+
+    fun extractSigningCertHistorySha256(pkg: PackageInfo): Set<String> {
+        certHistoryLookup?.invoke(pkg)?.let { return it.map { h -> h.lowercase() }.toSet() }
+        return try {
+            val certs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val info = pkg.signingInfo
+                (info?.signingCertificateHistory?.toList().orEmpty() + info?.apkContentsSigners?.toList().orEmpty())
+            } else {
+                @Suppress("DEPRECATION")
+                pkg.signatures?.toList().orEmpty()
+            }
+            certs.mapNotNull { sig ->
+                try {
+                    MessageDigest.getInstance("SHA-256").digest(sig.toByteArray()).joinToString("") { "%02x".format(it) }
+                } catch (_: Exception) {
+                    null
+                }
+            }.toSet()
+        } catch (_: Exception) {
+            emptySet()
         }
     }
 
@@ -720,8 +848,19 @@ class AppScannerEngine(
         const val SANDBOX_LIMITATION_NOTICE =
             "Android sandboxing protects private data directories of other apps. BI Antivirus inspects " +
                 "accessible installed APKs, manifests, DEX bytecode, signing certificates, and user-selected files."
-        val TRUSTED_OFFICIAL_SIGNERS: Map<String, String> = mapOf(
-            "com.biantivirus.security" to "246a5726817e1afb96b3f107ca00e88a76636f62c3d50109ad9f0e1109641917"
+        val DUAL_USE_REMOTE_ACCESS_PACKAGES: Set<String> = setOf(
+            "com.anydesk.anydeskandroid",
+            "com.teamviewer.teamviewer.market.mobile",
+            "com.teamviewer.quicksupport.market",
+            "com.rustdesk.rustdesk",
+            "com.splashtop.remote.pad.v2",
+            "com.logmein.rescuemobile"
+        )
+
+        // Cryptographically pinned official signing certificate SHA-256 fingerprints (lowercase).
+        // Only verified digests are shipped by default; never trust package name alone.
+        val TRUSTED_OFFICIAL_SIGNERS: Map<String, Set<String>> = mapOf(
+            "com.biantivirus.security" to setOf("246a5726817e1afb96b3f107ca00e88a76636f62c3d50109ad9f0e1109641917")
         )
     }
 }

@@ -47,11 +47,15 @@ class BIAntivirusApp : Application() {
     lateinit var licenseManager: com.biantivirus.security.core.LicenseManager
         private set
 
+    lateinit var trustedAppsStore: com.biantivirus.security.storage.TrustedAppsStore
+        private set
+
     override fun onCreate() {
         super.onCreate()
         instance = this
 
         preferencesManager = PreferencesManager(this)
+        trustedAppsStore = com.biantivirus.security.storage.TrustedAppsStore(this)
         historyDatabase = ScanHistoryDatabase(this)
         quarantineManager = QuarantineManager(this)
         licenseManager = com.biantivirus.security.core.LicenseManager(this)
@@ -68,7 +72,8 @@ class BIAntivirusApp : Application() {
         appScannerEngine = AppScannerEngine(
             context = this,
             signatureDb = signatureDatabase,
-            historyDb = historyDatabase
+            historyDb = historyDatabase,
+            trustedAppsStore = trustedAppsStore
         )
 
         privacyAuditor = PrivacyAuditor(this)
