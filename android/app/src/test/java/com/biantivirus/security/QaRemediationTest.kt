@@ -394,6 +394,25 @@ class QaRemediationTest {
         assertEquals(listOf("com.example.app"), removedPkgs)
     }
 
+    @Test
+    fun ft05_controlledSignedFeedVerifiesAgainstDefaultPinnedKey() {
+        val candidates = listOf(
+            java.io.File("threat_intel/mobile_signed_feed.json"),
+            java.io.File("../threat_intel/mobile_signed_feed.json"),
+            java.io.File("../../threat_intel/mobile_signed_feed.json")
+        )
+        val feedFile = candidates.firstOrNull { it.exists() }
+        assertNotNull("Controlled mobile_signed_feed.json must exist", feedFile)
+        val sigDb = SignatureDatabase(null)
+        val sync = ThreatIntelSyncManager(null, sigDb)
+        val res = sync.verifyAndApplySignedManifest(feedFile!!.readText(Charsets.UTF_8), 2_000_000L)
+        assertTrue("Expected signed feed to verify with default pinned key: ${res.statusMessage}", res.success)
+        assertEquals("2026.12.22", res.catalogVersion)
+        assertEquals(20261222L, res.versionCode)
+        assertEquals(1, res.addedSignatures)
+        assertNotNull(sigDb.findBySha256("9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"))
+    }
+
     private class InMemorySharedPreferences(
         private val store: MutableMap<String, Any?>
     ) : android.content.SharedPreferences {
