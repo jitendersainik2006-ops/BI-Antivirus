@@ -4,9 +4,12 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -52,6 +55,7 @@ fun ScannerScreen(
     onStopAppScanClick: () -> Unit = {},
     onReportFalsePositiveClick: (InstalledAppThreat) -> Unit = {},
     onTrustAppClick: (InstalledAppThreat) -> Unit = {},
+    onUntrustAppClick: (InstalledAppThreat) -> Unit = {},
     onCheckRecentInstallsClick: () -> Unit = {},
     onExportAuditClick: (Boolean) -> Unit = {}
 ) {
@@ -221,10 +225,16 @@ fun ScannerScreen(
                             )
                         }
 
-                        // Live scanning progress bar (QA-05: Accurate count, state, and threat tally)
+                        // Live scanning progress bar (UPD-03: Accurate count, ETA, state, and threat tally)
                         AnimatedVisibility(visible = isAppScanning && appScanProgress != null) {
                             appScanProgress?.let { prog ->
-                                val stateLabel = if (prog.scanState == AppScanState.PAUSED) "PAUSED" else "RUNNING"
+                                val isPausedState = prog.scanState == AppScanState.PAUSED
+                                val etaSuffix = prog.estimatedRemainingSeconds?.let { " • ~${it}s left" } ?: ""
+                                val statusLine = if (isPausedState) {
+                                    "Paused ${prog.scannedCount} / ${prog.totalCount}: ${prog.currentAppName}"
+                                } else {
+                                    "Scanning ${prog.scannedCount} / ${prog.totalCount}: ${prog.currentAppName}$etaSuffix"
+                                }
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -242,10 +252,11 @@ fun ScannerScreen(
                                     Spacer(modifier = Modifier.height(8.dp))
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
-                                            text = "[$stateLabel] ${prog.currentAppName}",
+                                            text = statusLine,
                                             color = GoldBright,
                                             fontSize = 11.sp,
                                             maxLines = 1,
@@ -253,7 +264,7 @@ fun ScannerScreen(
                                             modifier = Modifier.weight(1f).padding(end = 8.dp)
                                         )
                                         Text(
-                                            text = "${prog.scannedCount}/${prog.totalCount} (${(prog.percentage * 100).toInt()}%) • ${prog.threatCount} alerts",
+                                            text = "${(prog.percentage * 100).toInt()}% • ${prog.threatCount} alerts",
                                             color = TextSecondary,
                                             fontSize = 11.sp
                                         )
@@ -324,37 +335,112 @@ fun ScannerScreen(
                         }
                     }
                 } else {
-                    val threatCount = appScanResults.count { it.classification == AppClassification.MALICIOUS || it.classification == AppClassification.SUSPICIOUS }
-                    val cautionCount = appScanResults.count { it.classification == AppClassification.CAUTION }
+                    // UPD-04: Pin Alerts and Suspicious at the top + live filter pills
+                    val sortedResults = remember(appScanResults) {
+                        appScanResults.sortedWith(
+                            compareBy<InstalledAppThreat> {
+                                when (it.classification) {
+                                    AppClassification.MALICIOUS -> 0
+                                    AppClassification.SUSPICIOUS -> 1
+                                    AppClassification.CAUTION -> 2
+                                    AppClassification.UNKNOWN -> 3
+                                    AppClassification.VERIFIED -> 4
+                                }
+                            }.thenByDescending { it.confidenceScore }
+                                .thenBy { it.appName.lowercase() }
+                        )
+                    }
+                    val alertCount = sortedResults.count { it.classification == AppClassification.MALICIOUS }
+                    val suspiciousCount = sortedResults.count {
+                        it.classification == AppClassification.SUSPICIOUS || it.classification == AppClassification.CAUTION
+                    }
+                    val verifiedCount = sortedResults.count { it.classification == AppClassification.VERIFIED }
                     val statusTag = if (appScanState == AppScanState.CANCELLED) "CANCELLED (PARTIAL)" else "COMPLETED"
 
-                    Text(
-                        text = "$statusTag: ${appScanResults.size} APPS SCANNED • $threatCount ALERTS • $cautionCount CAUTION",
-                        color = if (threatCount > 0) StatusThreat else if (cautionCount > 0) GoldAccent else StatusSafe,
-                        fontSize = 11.sp,
-                        style = MaterialTheme.typography.labelMedium
+                    var selectedFilter by remember { mutableStateOf("ALL") }
+                    val filteredResults = remember(sortedResults, selectedFilter) {
+                        when (selectedFilter) {
+                            "ALERTS" -> sortedResults.filter { it.classification == AppClassification.MALICIOUS }
+                            "SUSPICIOUS" -> sortedResults.filter {
+                                it.classification == AppClassification.SUSPICIOUS || it.classification == AppClassification.CAUTION
+                            }
+                            "VERIFIED" -> sortedResults.filter { it.classification == AppClassification.VERIFIED }
+                            else -> sortedResults
+                        }
+                    }
+
+                    val listState = rememberLazyListState()
+                    val headerCollapsed by remember {
+                        derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 40 }
+                    }
+
+                    // UPD-09: Collapsible top summary bar on scroll
+                    AnimatedVisibility(visible = !headerCollapsed) {
+                        Column {
+                            Text(
+                                text = "$statusTag: ${sortedResults.size} APPS SCANNED • $alertCount ALERTS • $suspiciousCount SUSPICIOUS/CAUTION",
+                                color = if (alertCount > 0) StatusThreat else if (suspiciousCount > 0) StatusWarning else StatusSafe,
+                                fontSize = 11.sp,
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                        }
+                    }
+
+                    val filterChips = listOf(
+                        "ALL" to "All (${sortedResults.size})",
+                        "ALERTS" to "Alerts ($alertCount)",
+                        "SUSPICIOUS" to "Suspicious ($suspiciousCount)",
+                        "VERIFIED" to "Verified ($verifiedCount)"
                     )
+                    LazyRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(filterChips) { (key, label) ->
+                            val isSelected = selectedFilter == key
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(if (isSelected) GoldAccent else BgCard)
+                                    .border(1.dp, if (isSelected) GoldAccent else BorderSubtle, RoundedCornerShape(16.dp))
+                                    .clickable { selectedFilter = key }
+                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = label,
+                                    color = if (isSelected) BgDarkest else TextPrimary,
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+                    }
 
                     Spacer(modifier = Modifier.height(8.dp))
 
                     LazyColumn(
+                        state = listState,
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        items(appScanResults, key = { it.packageName }) { app ->
+                        items(filteredResults, key = { it.packageName }) { app ->
                             var showForensicDetails by remember(app.packageName) { mutableStateOf(false) }
                             val isMalicious = app.classification == AppClassification.MALICIOUS
                             val isSuspicious = app.classification == AppClassification.SUSPICIOUS
                             val isCaution = app.classification == AppClassification.CAUTION
                             val isAlert = isMalicious || isSuspicious || isCaution
-                            val itemBorder = when {
-                                isMalicious -> StatusThreat
-                                isSuspicious || isCaution -> GoldAccent
-                                else -> BorderSubtle
+                            // UPD-07: Consistent severity colors (Alert=Red, Suspicious/Caution=Amber, Verified=Green, Unknown=Neutral)
+                            val itemBorder = when (app.classification) {
+                                AppClassification.MALICIOUS -> StatusThreat
+                                AppClassification.SUSPICIOUS, AppClassification.CAUTION -> StatusWarning
+                                AppClassification.VERIFIED -> StatusSafe.copy(alpha = 0.45f)
+                                AppClassification.UNKNOWN -> BorderSubtle
                             }
                             val badgeColor = when (app.classification) {
                                 AppClassification.VERIFIED -> StatusSafe
-                                AppClassification.UNKNOWN -> GoldAccent
+                                AppClassification.UNKNOWN -> TextSecondary
                                 AppClassification.CAUTION -> StatusWarning
                                 AppClassification.SUSPICIOUS -> StatusWarning
                                 AppClassification.MALICIOUS -> StatusThreat
@@ -423,11 +509,25 @@ fun ScannerScreen(
                                     }
 
                                     Spacer(modifier = Modifier.height(4.dp))
-                                    Text(
-                                        text = "Source: ${app.provenance.label}" + if (app.userTrusted) " • Local Trust Active" else "",
-                                        color = TextMuted,
-                                        fontSize = 10.sp
-                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "Source: ${app.provenance.label}" + if (app.userTrusted) " • Local Trust Active" else "",
+                                            color = TextMuted,
+                                            fontSize = 10.sp
+                                        )
+                                        if (app.userTrusted) {
+                                            TextButton(
+                                                onClick = { onUntrustAppClick(app) },
+                                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                                            ) {
+                                                Text("Revoke Trust", color = GoldAccent, fontSize = 10.sp)
+                                            }
+                                        }
+                                    }
 
                                     if (isAlert) {
                                         Spacer(modifier = Modifier.height(6.dp))

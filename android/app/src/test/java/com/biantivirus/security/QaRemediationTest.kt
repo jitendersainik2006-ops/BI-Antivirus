@@ -176,7 +176,7 @@ class QaRemediationTest {
             dnsServers = listOf("8.8.8.8"),
             gatewayIp = "192.168.1.1"
         )
-        assertEquals(NetworkSecurityLevel.WARNING, openLevel)
+        assertEquals(NetworkSecurityLevel.CRITICAL, openLevel)
         assertTrue(openFindings.any { it.contains("Open/WEP") })
 
         val (secureLevel, _) = WifiSecurityAuditor.evaluateSecurity(

@@ -1,5 +1,7 @@
 package com.biantivirus.security.ui.screens
 
+import android.content.Intent
+import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -16,6 +18,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.biantivirus.security.core.NetworkSecurityLevel
@@ -27,13 +30,15 @@ fun WifiSecurityScreen(
     auditor: WifiSecurityAuditor,
     onBackClick: () -> Unit
 ) {
+    val context = LocalContext.current
     var report by remember { mutableStateOf(auditor.auditCurrentNetwork()) }
     val scrollState = rememberScrollState()
 
+    // UPD-23: Consistent border/status colors (SAFE=Green, CAUTION/WARNING=Amber, CRITICAL=Red)
     val statusColor = when (report.securityLevel) {
         NetworkSecurityLevel.SECURE -> StatusSafe
-        NetworkSecurityLevel.CAUTION -> GoldAccent
-        NetworkSecurityLevel.WARNING -> StatusThreat
+        NetworkSecurityLevel.CAUTION, NetworkSecurityLevel.WARNING -> StatusWarning
+        NetworkSecurityLevel.CRITICAL -> StatusThreat
         NetworkSecurityLevel.OFFLINE -> TextSecondary
     }
 
@@ -111,6 +116,14 @@ fun WifiSecurityScreen(
                     Spacer(modifier = Modifier.height(10.dp))
 
                     Text("Wi-Fi Encryption: ${report.encryptionType}", color = TextPrimary, fontSize = 12.sp)
+                    if (report.isWifi) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "SSID: ${report.ssid ?: "Hidden / Location Permission Required"}${report.frequencyBand?.let { " • $it" } ?: ""}",
+                            color = TextSecondary,
+                            fontSize = 12.sp
+                        )
+                    }
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = "Private DNS (DoT): ${
@@ -123,6 +136,24 @@ fun WifiSecurityScreen(
                         color = TextPrimary,
                         fontSize = 12.sp
                     )
+                    if (report.isPrivateDnsActive == false) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        OutlinedButton(
+                            onClick = {
+                                try {
+                                    context.startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS))
+                                } catch (_: Exception) {
+                                    try {
+                                        context.startActivity(Intent(Settings.ACTION_SETTINGS))
+                                    } catch (_: Exception) {}
+                                }
+                            },
+                            shape = RoundedCornerShape(8.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                        ) {
+                            Text("Enable Private DNS", color = GoldAccent, fontSize = 11.sp)
+                        }
+                    }
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = "DNS Resolvers: ${if (report.dnsServers.isEmpty()) "None" else report.dnsServers.joinToString(", ")}",

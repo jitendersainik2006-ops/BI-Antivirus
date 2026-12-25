@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -41,13 +42,22 @@ fun PrivacyScreen(
 ) {
     var selectedCategory by remember { mutableStateOf("ALL") }
 
-    val categories = listOf("ALL", "Full System Control", "Screen Overlay", "SMS & Telephony", "Audio Surveillance", "Visual Surveillance", "Physical Tracking")
-
     val filteredProfiles = remember(report, selectedCategory) {
-        if (selectedCategory == "ALL") {
-            report.profiles
-        } else {
-            report.profiles.filter { profile ->
+        when (selectedCategory) {
+            "ALL" -> report.profiles
+            "CRITICAL" -> report.profiles.filter {
+                it.riskLevel == PrivacyRiskLevel.CRITICAL || it.riskLevel == PrivacyRiskLevel.HIGH
+            }
+            "CAMERA_MIC" -> report.profiles.filter { p ->
+                p.sensitivePermissions.any {
+                    it.category == "Audio Surveillance" || it.category == "Visual Surveillance"
+                }
+            }
+            "LOCATION" -> report.profiles.filter { p ->
+                p.sensitivePermissions.any { it.category == "Physical Tracking" }
+            }
+            "SAFE" -> report.profiles.filter { it.riskLevel == PrivacyRiskLevel.LOW }
+            else -> report.profiles.filter { profile ->
                 profile.sensitivePermissions.any { it.category == selectedCategory }
             }
         }
@@ -101,133 +111,123 @@ fun PrivacyScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Optional On-Demand Usage Access Activity Review
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(BgCard)
-                    .border(1.dp, BorderSubtle, RoundedCornerShape(10.dp))
-                    .padding(12.dp)
-            ) {
-                Column {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Optional App Activity (Usage Access)", color = GoldAccent, fontSize = 13.sp)
-                        Text(
-                            text = if (usageAccessReport?.permissionGranted == true) "GRANTED" else "OPTIONAL",
-                            color = if (usageAccessReport?.permissionGranted == true) StatusSafe else TextMuted,
-                            fontSize = 11.sp
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = usageAccessReport?.statusMessage
-                            ?: "Inspects recent 24h foreground app activity locally only when you tap Analyze. Usage history never leaves your device.",
-                        color = TextSecondary,
-                        fontSize = 11.sp
-                    )
-                    if (usageAccessReport != null && usageAccessReport.recentApps.isNotEmpty()) {
-                        Spacer(modifier = Modifier.height(6.dp))
-                        usageAccessReport.recentApps.take(4).forEach { appUsage ->
-                            Text(
-                                text = "• ${appUsage.packageName}: ${appUsage.totalForegroundMinutes} min (24h)",
-                                color = TextPrimary,
-                                fontSize = 11.sp
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = onAnalyzeUsageClick) {
-                            Text("Analyze App Activity", color = GoldAccent, fontSize = 11.sp)
-                        }
-                        OutlinedButton(onClick = onOpenUsageSettingsClick) {
-                            Text("Usage Access Settings", color = TextSecondary, fontSize = 11.sp)
-                        }
-                    }
-                }
-            }
-
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Score Banner
+            // UPD-15: Put summary cards, recommendations, filters, and app list inside a single scrollable LazyColumn
             val scoreColor = when {
                 report.privacyScore >= 85 -> StatusSafe
                 report.privacyScore >= 60 -> GoldAccent
                 else -> StatusDanger
             }
+            val filterOptions = listOf(
+                "ALL" to "All (${report.profiles.size})",
+                "CRITICAL" to "Critical (${report.profiles.count { it.riskLevel == PrivacyRiskLevel.CRITICAL || it.riskLevel == PrivacyRiskLevel.HIGH }})",
+                "CAMERA_MIC" to "Camera / Mic",
+                "LOCATION" to "Location",
+                "SAFE" to "Verified / Safe",
+                "Full System Control" to "System Admin",
+                "Screen Overlay" to "Overlay",
+                "SMS & Telephony" to "SMS / Calls"
+            )
 
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(BgCard)
-                    .border(1.dp, BorderSubtle, RoundedCornerShape(12.dp))
-                    .padding(16.dp)
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column {
-                        Text("PRIVACY HEALTH SCORE", color = TextSecondary, fontSize = 11.sp)
-                        Text(
-                            text = "${report.privacyScore} / 100",
-                            color = scoreColor,
-                            fontSize = 28.sp,
-                            style = MaterialTheme.typography.titleLarge
-                        )
-                        Text(
-                            text = if (report.privacyScore >= 85) "Minimal exposure to third-party data tracking"
-                            else "${report.highRiskAppsCount} apps hold critical hardware or intercept permissions",
-                            color = TextSecondary,
-                            fontSize = 11.sp
-                        )
-                    }
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text("${report.totalAppsAudited} Apps Audited", color = TextPrimary, fontSize = 13.sp)
-                        Text("${report.highRiskAppsCount} High Risk", color = StatusDanger, fontSize = 13.sp)
+                // Optional On-Demand Usage Access Activity Review
+                item(key = "usage_access_card") {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(BgCard)
+                            .border(1.dp, BorderSubtle, RoundedCornerShape(10.dp))
+                            .padding(12.dp)
+                    ) {
+                        Column {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("Optional App Activity (Usage Access)", color = GoldAccent, fontSize = 13.sp)
+                                Text(
+                                    text = if (usageAccessReport?.permissionGranted == true) "GRANTED" else "OPTIONAL",
+                                    color = if (usageAccessReport?.permissionGranted == true) StatusSafe else TextMuted,
+                                    fontSize = 11.sp
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = usageAccessReport?.statusMessage
+                                    ?: "Inspects recent 24h foreground app activity locally only when you tap Analyze. Usage history never leaves your device.",
+                                color = TextSecondary,
+                                fontSize = 11.sp
+                            )
+                            if (usageAccessReport != null && usageAccessReport.recentApps.isNotEmpty()) {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                usageAccessReport.recentApps.take(4).forEach { appUsage ->
+                                    Text(
+                                        text = "• ${appUsage.packageName}: ${appUsage.totalForegroundMinutes} min (24h)",
+                                        color = TextPrimary,
+                                        fontSize = 11.sp
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(onClick = onAnalyzeUsageClick) {
+                                    Text("Analyze App Activity", color = GoldAccent, fontSize = 11.sp)
+                                }
+                                OutlinedButton(onClick = onOpenUsageSettingsClick) {
+                                    Text("Usage Access Settings", color = TextSecondary, fontSize = 11.sp)
+                                }
+                            }
+                        }
                     }
                 }
-            }
 
-            Spacer(modifier = Modifier.height(12.dp))
-
-            if (offlineIntelMetadata.isNotEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(BgCard)
-                        .border(1.dp, BorderSubtle, RoundedCornerShape(12.dp))
-                        .padding(12.dp)
-                ) {
-                    Column {
-                        Text("OFFLINE THREAT INTELLIGENCE", color = GoldAccent, fontSize = 11.sp)
-                        Spacer(modifier = Modifier.height(4.dp))
-                        val ver = offlineIntelMetadata["catalog_version"] ?: "2026.12"
-                        val cnt = offlineIntelMetadata["signature_count"] ?: "0"
-                        val updated = offlineIntelMetadata["generated_at"] ?: "Local"
-                        Text(
-                            "DB v$ver • $cnt Signatures • Updated $updated (Offline Ready)",
-                            color = TextSecondary,
-                            fontSize = 11.sp
-                        )
+                // Score Banner
+                item(key = "privacy_score_banner") {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(BgCard)
+                            .border(1.dp, BorderSubtle, RoundedCornerShape(12.dp))
+                            .padding(16.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                Text("PRIVACY HEALTH SCORE", color = TextSecondary, fontSize = 11.sp)
+                                Text(
+                                    text = "${report.privacyScore} / 100",
+                                    color = scoreColor,
+                                    fontSize = 28.sp,
+                                    style = MaterialTheme.typography.titleLarge
+                                )
+                                Text(
+                                    text = if (report.privacyScore >= 85) "Minimal exposure to third-party data tracking"
+                                    else "${report.highRiskAppsCount} apps hold elevated hardware or intercept permissions",
+                                    color = TextSecondary,
+                                    fontSize = 11.sp
+                                )
+                            }
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text("${report.totalAppsAudited} Apps Audited", color = TextPrimary, fontSize = 13.sp)
+                                Text("${report.highRiskAppsCount} Elevated Risk", color = if (report.highRiskAppsCount > 0) StatusWarning else StatusSafe, fontSize = 13.sp)
+                            }
+                        }
                     }
                 }
-                Spacer(modifier = Modifier.height(10.dp))
-            }
 
-            if (recommendations.isNotEmpty()) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    recommendations.take(3).forEach { rec ->
+                // Recommendations (UPD-16: Removed raw DB v... ISO timestamp block from Privacy screen)
+                if (recommendations.isNotEmpty()) {
+                    items(recommendations.take(3), key = { "rec_${it.id}" }) { rec ->
                         val recColor = when (rec.riskLevel) {
                             PrivacyRiskLevel.HIGH, PrivacyRiskLevel.CRITICAL -> StatusDanger
                             PrivacyRiskLevel.MEDIUM -> StatusWarning
@@ -254,65 +254,53 @@ fun PrivacyScreen(
                         }
                     }
                 }
-                Spacer(modifier = Modifier.height(12.dp))
-            }
 
-            // Category Filter Pills
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                // Horizontal category filter chips
-                val topCategories = listOf("ALL", "Full System Control", "Screen Overlay", "SMS & Telephony")
-                for (cat in topCategories) {
-                    val isSelected = selectedCategory == cat
-                    val displayLabel = when (cat) {
-                        "ALL" -> "All (${report.profiles.size})"
-                        "Full System Control" -> "System Admin"
-                        "Screen Overlay" -> "Overlay"
-                        "SMS & Telephony" -> "SMS / Calls"
-                        else -> cat
-                    }
-                    Box(
+                // UPD-17: Scrollable functional category filter pills
+                item(key = "privacy_filter_pills") {
+                    LazyRow(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(if (isSelected) GoldAccent else BgCard)
-                            .border(1.dp, if (isSelected) GoldAccent else BorderSubtle, RoundedCornerShape(16.dp))
-                            .clickable { selectedCategory = cat }
-                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text(
-                            text = displayLabel,
-                            color = if (isSelected) BgDarkest else TextPrimary,
-                            fontSize = 11.sp
-                        )
+                        items(filterOptions) { (catKey, displayLabel) ->
+                            val isSelected = selectedCategory == catKey
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(if (isSelected) GoldAccent else BgCard)
+                                    .border(1.dp, if (isSelected) GoldAccent else BorderSubtle, RoundedCornerShape(16.dp))
+                                    .clickable { selectedCategory = catKey }
+                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = displayLabel,
+                                    color = if (isSelected) BgDarkest else TextPrimary,
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
                     }
                 }
-            }
 
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // App List
-            if (filteredProfiles.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = if (isAuditing) "Auditing installed app permissions..." else "No applications match the selected filter.",
-                        color = TextSecondary,
-                        fontSize = 14.sp
-                    )
-                }
-            } else {
-                LazyColumn(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
+                if (filteredProfiles.isEmpty()) {
+                    item(key = "empty_privacy_state") {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 32.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (isAuditing) "Auditing installed app permissions..." else "No applications match the selected filter.",
+                                color = TextSecondary,
+                                fontSize = 14.sp
+                            )
+                        }
+                    }
+                } else {
                     items(filteredProfiles, key = { it.packageName }) { profile ->
                         AppPrivacyCard(
                             profile = profile,
@@ -431,7 +419,7 @@ fun AppPrivacyCard(
                 ) {
                     Icon(Icons.Default.Settings, contentDescription = null, modifier = Modifier.size(14.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text(text = "Manage Settings", fontSize = 11.sp)
+                    Text(text = "Manage Permissions", fontSize = 11.sp)
                 }
             }
         }

@@ -185,13 +185,16 @@ class PrivacyAuditor(private val context: Context? = null) {
             }
         }
 
-        // Calculate overall device Privacy Health Score (0 - 100)
-        // High risk apps deduct points proportionally
-        val highRiskCount = profiles.count { it.riskLevel == PrivacyRiskLevel.CRITICAL || it.riskLevel == PrivacyRiskLevel.HIGH }
+        // Calibrated device Privacy Health Score (0 - 100):
+        // Differentiate CRITICAL invasive capabilities from normal HIGH/MEDIUM utility permissions.
+        val criticalCount = profiles.count { it.riskLevel == PrivacyRiskLevel.CRITICAL }
+        val highOnlyCount = profiles.count { it.riskLevel == PrivacyRiskLevel.HIGH }
+        val highRiskCount = criticalCount + highOnlyCount
         val mediumRiskCount = profiles.count { it.riskLevel == PrivacyRiskLevel.MEDIUM }
 
-        var calculatedScore = 100 - (highRiskCount * 12) - (mediumRiskCount * 4)
-        calculatedScore = calculatedScore.coerceIn(10, 100)
+        var calculatedScore = 100 - (criticalCount * 10) - (highOnlyCount * 4) - (mediumRiskCount * 1)
+        val floor = if (criticalCount >= 4) 15 else 25
+        calculatedScore = calculatedScore.coerceIn(floor, 100)
 
         return PrivacyAuditReport(
             totalAppsAudited = profiles.size,
@@ -215,10 +218,21 @@ class PrivacyAuditor(private val context: Context? = null) {
         }
 
         val requested = pkg.requestedPermissions?.toList() ?: emptyList()
+        val reqFlags = pkg.requestedPermissionsFlags
         val detectedSensitive = mutableListOf<SensitivePermission>()
         var scoreAccumulator = 0
 
-        for (permName in requested) {
+        for (i in requested.indices) {
+            val permName = requested[i]
+            // Only count actually granted permissions when OS flags are available;
+            // fall back to requested list for synthetic unit-test PackageInfo objects.
+            val isGranted = if (reqFlags != null && i < reqFlags.size) {
+                (reqFlags[i] and PackageInfo.REQUESTED_PERMISSION_GRANTED) != 0
+            } else {
+                true
+            }
+            if (!isGranted) continue
+
             val catalogEntry = SENSITIVE_PERMISSIONS_CATALOG[permName]
             if (catalogEntry != null) {
                 detectedSensitive.add(catalogEntry)
@@ -229,8 +243,17 @@ class PrivacyAuditor(private val context: Context? = null) {
         // Cap individual app risk score at 100
         val cappedRiskScore = scoreAccumulator.coerceIn(0, 100)
 
+        // Foreground-only Camera/Mic/Location on communication apps shouldn't auto-escalate to CRITICAL
+        val hasInvasiveControlOrBackground = detectedSensitive.any {
+            it.permissionId == "android.permission.BIND_ACCESSIBILITY_SERVICE" ||
+                it.permissionId == "android.permission.BIND_DEVICE_ADMIN" ||
+                it.permissionId == "android.permission.ACCESS_BACKGROUND_LOCATION" ||
+                it.permissionId == "android.permission.READ_SMS" ||
+                it.permissionId == "android.permission.RECEIVE_SMS"
+        }
+
         val riskLevel = when {
-            cappedRiskScore >= 50 -> PrivacyRiskLevel.CRITICAL
+            cappedRiskScore >= 50 && hasInvasiveControlOrBackground -> PrivacyRiskLevel.CRITICAL
             cappedRiskScore >= 30 -> PrivacyRiskLevel.HIGH
             cappedRiskScore >= 15 -> PrivacyRiskLevel.MEDIUM
             else -> PrivacyRiskLevel.LOW

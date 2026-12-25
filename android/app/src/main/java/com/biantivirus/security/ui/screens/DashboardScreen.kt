@@ -298,9 +298,13 @@ fun DashboardScreen(
             )
 
             BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                val columns = if (maxWidth >= 600.dp) 3 else 2
+                val columns = when {
+                    maxWidth >= 700.dp -> 4
+                    maxWidth >= 540.dp -> 3
+                    else -> 2
+                }
                 val rows = dashboardTiles.chunked(columns)
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     rows.forEach { rowItems ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),

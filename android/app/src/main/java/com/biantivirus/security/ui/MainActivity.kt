@@ -489,6 +489,7 @@ class MainActivity : FragmentActivity() {
                         onTrustAppClick = { threat ->
                             val saved = app.trustedAppsStore.trustApp(threat.packageName, threat.signingCertSha256)
                             if (saved) {
+                                app.historyDatabase.invalidateAppScanCache(threat.packageName)
                                 trustedAppsCount = app.trustedAppsStore.getTrustedPackages().size
                                 appScanResults = appScanResults.map { item ->
                                     if (item.packageName == threat.packageName) {
@@ -508,6 +509,26 @@ class MainActivity : FragmentActivity() {
                             } else {
                                 Toast.makeText(this, "Cannot trust app: signing certificate unavailable.", Toast.LENGTH_SHORT).show()
                             }
+                        },
+                        onUntrustAppClick = { threat ->
+                            app.trustedAppsStore.untrustApp(threat.packageName)
+                            app.historyDatabase.invalidateAppScanCache(threat.packageName)
+                            trustedAppsCount = app.trustedAppsStore.getTrustedPackages().size
+                            appScanResults = appScanResults.map { item ->
+                                if (item.packageName == threat.packageName) {
+                                    try {
+                                        val pInfo = packageManager.getPackageInfo(
+                                            item.packageName,
+                                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) android.content.pm.PackageManager.GET_PERMISSIONS or android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES else @Suppress("DEPRECATION") (android.content.pm.PackageManager.GET_PERMISSIONS or android.content.pm.PackageManager.GET_SIGNATURES)
+                                        )
+                                        app.appScannerEngine.scanPackage(pInfo, item.appName)
+                                    } catch (_: Exception) {
+                                        item.copy(userTrusted = false)
+                                    }
+                                } else item
+                            }
+                            refreshSecurityScore()
+                            Toast.makeText(this, "Revoked local trust for ${threat.appName}.", Toast.LENGTH_SHORT).show()
                         },
                         onCheckRecentInstallsClick = { startRecentInstallsScan() },
                         onExportAuditClick = { isJson -> pendingExportIsJson = isJson }
@@ -583,6 +604,7 @@ class MainActivity : FragmentActivity() {
 
                     CurrentScreen.HISTORY -> HistoryScreen(
                         scans = app.historyDatabase.getRecentScans(),
+                        sessions = app.historyDatabase.getScanSessions(),
                         onClearHistoryClick = {
                             app.historyDatabase.clearHistory()
                             Toast.makeText(this, "History cleared.", Toast.LENGTH_SHORT).show()
@@ -1011,14 +1033,36 @@ class MainActivity : FragmentActivity() {
             withContext(Dispatchers.Main) {
                 appScanResults = results
                 isAppScanning = false
-                appScanState = if (app.appScannerEngine.isScanCancelled()) {
+                val cancelled = app.appScannerEngine.isScanCancelled()
+                appScanState = if (cancelled) {
                     com.biantivirus.security.core.AppScanState.CANCELLED
                 } else {
                     com.biantivirus.security.core.AppScanState.COMPLETED
                 }
-                refreshSecurityScore()
                 val threats = results.count { it.verdict == ScanVerdict.THREAT_DETECTED || it.verdict == ScanVerdict.SUSPICIOUS }
-                val msg = if (threats > 0) {
+                val cautions = results.count { it.verdict == ScanVerdict.CAUTION }
+                val totalBytes = results.sumOf { it.apkSize }
+                val nowMs = System.currentTimeMillis()
+                try {
+                    app.historyDatabase.recordScanSession(
+                        com.biantivirus.security.storage.ScanSessionRecord(
+                            sessionId = "APP-SCAN-$nowMs",
+                            startedAt = nowMs,
+                            completedAt = nowMs,
+                            scanType = "Device Application Audit",
+                            status = if (cancelled) "CANCELLED" else "COMPLETED",
+                            totalItems = appScanProgress?.totalCount ?: results.size,
+                            scannedItems = results.size,
+                            threatCount = threats,
+                            cautionCount = cautions,
+                            totalBytes = totalBytes
+                        )
+                    )
+                } catch (_: Exception) {}
+                refreshSecurityScore()
+                val msg = if (cancelled) {
+                    "Scan stopped: ${results.size} apps scanned ($threats alerts)."
+                } else if (threats > 0) {
                     "Audit finished: $threats alert(s) detected across ${results.size} apps!"
                 } else {
                     "All ${results.size} installed applications verified clean."

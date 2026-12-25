@@ -134,6 +134,9 @@ class ThreatIntelSyncManager(
             if (!applied) {
                 return recordFailure(nowMs, "Failed applying verified threat-intel payload.")
             }
+            payload.optJSONObject("trusted_signers_allowlist")?.let { allowlistObj ->
+                TrustedCertificateAllowlist.applySignedUpdate(allowlistObj.toString(), nowMs)
+            }
             val added = (signatureDatabase.getSignatureCount() - beforeCount).coerceAtLeast(0)
             prefs?.edit()
                 ?.putLong(KEY_LAST_VERSION_CODE, newVersionCode)

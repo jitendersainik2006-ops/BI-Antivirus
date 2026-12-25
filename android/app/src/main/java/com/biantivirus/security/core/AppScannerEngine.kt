@@ -80,7 +80,8 @@ data class AppScanProgress(
     val totalCount: Int,
     val threatCount: Int,
     val percentage: Float,
-    val scanState: AppScanState = AppScanState.RUNNING
+    val scanState: AppScanState = AppScanState.RUNNING,
+    val estimatedRemainingSeconds: Long? = null
 )
 
 class AppScannerEngine(
@@ -136,6 +137,7 @@ class AppScannerEngine(
     fun scanAllApps(
         includeSystemApps: Boolean = false,
         selectedPackages: Set<String>? = null,
+        quickScanMode: Boolean = true,
         onProgress: ((AppScanProgress) -> Unit)? = null
     ): List<InstalledAppThreat> {
         cancelRequested.set(false)
@@ -160,88 +162,133 @@ class AppScannerEngine(
                 pkg.packageName in selectedPackages
             } else {
                 val pkgFlags = pkg.applicationInfo?.flags ?: 0
-                val isSystem = (pkgFlags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0
+                val apkDir = pkg.applicationInfo?.sourceDir ?: ""
+                val isSystem = (pkgFlags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0 ||
+                    isSystemPartitionPath(apkDir)
                 includeSystemApps || !isSystem
             }
         }
 
         val total = targetPackages.size
-        var scanned = 0
-        var threatsFound = 0
-        val results = mutableListOf<InstalledAppThreat>()
+        if (total == 0) return emptyList()
 
-        for (pkg in targetPackages) {
-            if (Thread.currentThread().isInterrupted || cancelRequested.get()) {
-                break
-            }
-            while (pauseRequested.get() && !cancelRequested.get() && !Thread.currentThread().isInterrupted) {
-                onProgress?.invoke(
-                    AppScanProgress(
-                        currentAppName = "Paused",
-                        currentPackageName = pkg.packageName,
-                        scannedCount = scanned,
-                        totalCount = total,
-                        threatCount = threatsFound,
-                        percentage = if (total > 0) scanned.toFloat() / total.toFloat() else 0f,
-                        scanState = AppScanState.PAUSED
+        val scannedCounter = java.util.concurrent.atomic.AtomicInteger(0)
+        val threatsCounter = java.util.concurrent.atomic.AtomicInteger(0)
+        val results = java.util.Collections.synchronizedList(mutableListOf<InstalledAppThreat>())
+        val scanStartMs = System.currentTimeMillis()
+        val pausedAccumulatedMs = java.util.concurrent.atomic.AtomicLong(0L)
+
+        val workerCount = 4.coerceAtMost(total)
+        val executor = java.util.concurrent.Executors.newFixedThreadPool(workerCount)
+        try {
+            val futures = targetPackages.map { pkg ->
+                executor.submit {
+                    if (Thread.currentThread().isInterrupted || cancelRequested.get()) {
+                        return@submit
+                    }
+                    if (pauseRequested.get()) {
+                        val pauseStart = System.currentTimeMillis()
+                        while (pauseRequested.get() && !cancelRequested.get() && !Thread.currentThread().isInterrupted) {
+                            val currentScanned = scannedCounter.get()
+                            onProgress?.invoke(
+                                AppScanProgress(
+                                    currentAppName = "Paused",
+                                    currentPackageName = pkg.packageName,
+                                    scannedCount = currentScanned,
+                                    totalCount = total,
+                                    threatCount = threatsCounter.get(),
+                                    percentage = currentScanned.toFloat() / total.toFloat(),
+                                    scanState = AppScanState.PAUSED,
+                                    estimatedRemainingSeconds = null
+                                )
+                            )
+                            try {
+                                Thread.sleep(150)
+                            } catch (_: InterruptedException) {
+                                Thread.currentThread().interrupt()
+                                break
+                            }
+                        }
+                        pausedAccumulatedMs.addAndGet(System.currentTimeMillis() - pauseStart)
+                    }
+                    if (Thread.currentThread().isInterrupted || cancelRequested.get()) {
+                        return@submit
+                    }
+                    val delayMs = resourceThrottleMs.coerceIn(0L, 1000L)
+                    if (delayMs > 0L) {
+                        try {
+                            Thread.sleep(delayMs)
+                        } catch (_: InterruptedException) {
+                            Thread.currentThread().interrupt()
+                            return@submit
+                        }
+                    }
+                    val appInfo = pkg.applicationInfo ?: return@submit
+                    val appName = try {
+                        pm.getApplicationLabel(appInfo).toString()
+                    } catch (_: Exception) {
+                        pkg.packageName
+                    }
+
+                    val threat = scanPackage(pkg, appName, quickScanMode = quickScanMode)
+                    results.add(threat)
+                    val done = scannedCounter.incrementAndGet()
+                    if (threat.verdict == ScanVerdict.THREAT_DETECTED || threat.verdict == ScanVerdict.SUSPICIOUS) {
+                        threatsCounter.incrementAndGet()
+                    }
+                    val activeElapsedMs = (System.currentTimeMillis() - scanStartMs - pausedAccumulatedMs.get()).coerceAtLeast(1L)
+                    val etaSec = if (done >= 2 && done < total) {
+                        val msPerApp = activeElapsedMs.toDouble() / done.toDouble()
+                        ((msPerApp * (total - done)) / 1000.0).toLong().coerceAtLeast(1L)
+                    } else null
+
+                    onProgress?.invoke(
+                        AppScanProgress(
+                            currentAppName = appName,
+                            currentPackageName = pkg.packageName,
+                            scannedCount = done,
+                            totalCount = total,
+                            threatCount = threatsCounter.get(),
+                            percentage = done.toFloat() / total.toFloat(),
+                            scanState = AppScanState.RUNNING,
+                            estimatedRemainingSeconds = etaSec
+                        )
                     )
-                )
-                try {
-                    Thread.sleep(150)
-                } catch (_: InterruptedException) {
-                    Thread.currentThread().interrupt()
-                    break
                 }
             }
-            if (Thread.currentThread().isInterrupted || cancelRequested.get()) {
-                break
-            }
-            val delayMs = resourceThrottleMs.coerceIn(0L, 1000L)
-            if (delayMs > 0L) {
+            for (f in futures) {
+                if (cancelRequested.get()) {
+                    f.cancel(true)
+                    continue
+                }
                 try {
-                    Thread.sleep(delayMs)
-                } catch (_: InterruptedException) {
-                    Thread.currentThread().interrupt()
-                    break
+                    f.get()
+                } catch (_: Exception) {
                 }
             }
-            val appInfo = pkg.applicationInfo ?: continue
-            val appName = try {
-                pm.getApplicationLabel(appInfo).toString()
-            } catch (_: Exception) {
-                pkg.packageName
-            }
-
-            val threat = scanPackage(pkg, appName)
-            scanned++
-            if (threat.verdict == ScanVerdict.THREAT_DETECTED || threat.verdict == ScanVerdict.SUSPICIOUS) {
-                threatsFound++
-            }
-            results.add(threat)
-
-            val progressPercent = if (total > 0) scanned.toFloat() / total.toFloat() else 1.0f
-            onProgress?.invoke(
-                AppScanProgress(
-                    currentAppName = appName,
-                    currentPackageName = pkg.packageName,
-                    scannedCount = scanned,
-                    totalCount = total,
-                    threatCount = threatsFound,
-                    percentage = progressPercent,
-                    scanState = AppScanState.RUNNING
-                )
-            )
+        } finally {
+            executor.shutdownNow()
         }
 
-        return results
+        return results.toList()
     }
 
-    fun scanPackage(pkg: PackageInfo, appName: String): InstalledAppThreat {
+    fun isSystemPartitionPath(apkPath: String): Boolean {
+        if (apkPath.isBlank()) return false
+        return apkPath.startsWith("/system/") ||
+            apkPath.startsWith("/product/") ||
+            apkPath.startsWith("/system_ext/") ||
+            apkPath.startsWith("/vendor/") ||
+            apkPath.startsWith("/apex/")
+    }
+
+    fun scanPackage(pkg: PackageInfo, appName: String, quickScanMode: Boolean = false): InstalledAppThreat {
         val appInfo = pkg.applicationInfo
         val appFlags = appInfo?.flags ?: 0
-        val isSystem = (appFlags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0
-        val isUpdatedSystemApp = (appFlags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
         val apkPath = appInfo?.sourceDir ?: ""
+        val isPartitionSystem = isSystemPartitionPath(apkPath)
+        val isSystem = (appFlags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0 || isPartitionSystem
+        val isUpdatedSystemApp = (appFlags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
         val apkFile = File(apkPath)
         val apkSize = if (apkFile.exists()) apkFile.length() else 0L
 
@@ -263,6 +310,68 @@ class AppScannerEngine(
                 md5 = hashes.second
             } catch (_: Exception) {
                 // Fallback if permissions restrict reading
+            }
+        }
+
+        val certSha256 = extractSigningCertSha256(pkg)
+        val currentUserTrusted = trustedAppsStore?.isAppTrusted(pkg.packageName, certSha256) == true
+
+        // UPD-02: Persistent scan cache keyed by packageName + versionCode + lastUpdateTime + apkSha256 + signingCertSha256
+        if (quickScanMode && historyDb != null && sha256.isNotEmpty() && !currentUserTrusted) {
+            val cached = historyDb.getCachedAppScan(pkg.packageName, vCode, pkg.lastUpdateTime, sha256, certSha256)
+            if (cached != null) {
+                val cachedClass = try { AppClassification.valueOf(cached.classification) } catch (_: Exception) { AppClassification.UNKNOWN }
+                val cachedVerdict = try { ScanVerdict.valueOf(cached.verdict) } catch (_: Exception) { ScanVerdict.CLEAN }
+                val installerPkg = getInstallerPackage(pkg.packageName)
+                val provenance = classifyProvenance(installerPkg, isSystem)
+                val rules = if (cached.matchedRulesCsv.isBlank()) emptyList() else cached.matchedRulesCsv.split("|")
+                val showUninstall = !isSystem && (
+                    cachedClass == AppClassification.MALICIOUS ||
+                        (cachedClass == AppClassification.SUSPICIOUS && (provenance == AppProvenance.SIDELOADED || provenance == AppProvenance.UNKNOWN))
+                    )
+                return InstalledAppThreat(
+                    packageName = pkg.packageName,
+                    appName = appName,
+                    versionName = vName,
+                    versionCode = vCode,
+                    apkPath = apkPath,
+                    apkSize = apkSize,
+                    isSystemApp = isSystem,
+                    sha256 = sha256,
+                    md5 = md5,
+                    verdict = cachedVerdict,
+                    threatName = cached.threatName,
+                    threatFamily = null,
+                    severity = when (cachedClass) {
+                        AppClassification.MALICIOUS -> ThreatSeverity.CRITICAL
+                        AppClassification.SUSPICIOUS -> ThreatSeverity.HIGH
+                        AppClassification.CAUTION -> ThreatSeverity.LOW
+                        else -> ThreatSeverity.NONE
+                    },
+                    matchedRules = rules,
+                    suspiciousPermissions = emptyList(),
+                    confidenceScore = cached.confidenceScore,
+                    explainableReason = cached.summary,
+                    signingCertSha256 = certSha256,
+                    classification = cachedClass,
+                    evidence = listOf("SCAN_CACHE_HIT", "PROVENANCE:${provenance.label}"),
+                    recommendedAction = when (cachedClass) {
+                        AppClassification.MALICIOUS -> "Uninstall this application manually via Android Settings and do not grant sensitive permissions."
+                        AppClassification.SUSPICIOUS -> "Review permissions in App Settings and verify the install source before continuing to use this app."
+                        AppClassification.CAUTION -> "Legitimate dual-use tool. Keep only if you actively use it and never share access with unknown callers."
+                        AppClassification.VERIFIED -> "Verified package. No action required."
+                        AppClassification.UNKNOWN -> "No malicious indicators found (unverified third-party signer). Keep app updated from trusted sources."
+                    },
+                    provenance = provenance,
+                    signingHistoryCount = extractSigningHistoryCount(pkg),
+                    inspectedComponents = listOf("Cached Verified Snapshot (APK SHA-256 & Signer Match)"),
+                    uninspectedNotes = null,
+                    suspiciousComponent = null,
+                    confidenceMeaning = "Cached result (${cached.confidenceScore}%): APK hash, version, and signing certificate unchanged since last audit.",
+                    isDualUseTool = pkg.packageName in DUAL_USE_REMOTE_ACCESS_PACKAGES,
+                    showUninstallAction = showUninstall,
+                    userTrusted = false
+                )
             }
         }
 
@@ -303,10 +412,10 @@ class AppScannerEngine(
             provenance == AppProvenance.RECOGNIZED_STORE ||
             provenance == AppProvenance.SYSTEM_PRELOAD
 
-        val certSha256 = extractSigningCertSha256(pkg)
         val certHistorySha256s = extractSigningCertHistorySha256(pkg)
         val certHistoryCount = extractSigningHistoryCount(pkg)
-        val trustedExpectedSet = trustedSigners[pkg.packageName]
+        val allowlistSet = TrustedCertificateAllowlist.getTrustedSignersForPackage(pkg.packageName, trustedSigners)
+        val trustedExpectedSet = if (allowlistSet.isNotEmpty()) allowlistSet else null
         val hasPinnedPublisherCert = trustedExpectedSet != null &&
             (certSha256.lowercase() in trustedExpectedSet || certHistorySha256s.any { it in trustedExpectedSet })
         val isDualUseRemoteTool = pkg.packageName in DUAL_USE_REMOTE_ACCESS_PACKAGES
@@ -485,14 +594,34 @@ class AppScannerEngine(
                     threatName = "Security.DebugSignedApplication"
                     threatFamily = "CertificateAnomaly"
                     severity = ThreatSeverity.MEDIUM
-                    confidence = 70
+                    confidence = 78
                     suspiciousComponent = "X.509 Signing Block"
                     reason = "Non-store application is signed with an Android Debug certificate (${certAudit.subjectDn}), unsuitable for production release."
                 }
             }
 
+            // UPD-01: Valid Play Store / Recognized Store / OEM release certificate upgrade to VERIFIED
+            // Requires BOTH trusted store/system provenance AND valid non-debug X.509 certificate AND clean manifest/signature state.
+            val hasValidReleaseCert = certAudit.parsed && !certAudit.isDebugCert && certSha256.isNotEmpty()
+            val hasTrustedOemCert = TrustedCertificateAllowlist.isTrustedOemSigner(certSha256)
+            if (verdict == ScanVerdict.CLEAN && !isCertMismatchClone &&
+                (hasTrustedOemCert || (isTrustedStoreOrSystem && hasValidReleaseCert))
+            ) {
+                classification = AppClassification.VERIFIED
+                confidence = if (hasPinnedPublisherCert) 96 else if (isSystem || hasTrustedOemCert) 91 else 88
+                evidence.add(if (isSystem || hasTrustedOemCert) "CERT:SYSTEM_OEM_VERIFIED" else "CERT:STORE_RELEASE_CERT_VERIFIED")
+            }
+
             val embeddedPayloads = inspectApkEmbeddedPayloads(apkFile)
-            val dexAudit = if (!isSystem) DexBytecodeAnalyzer.analyzeApkFile(apkFile) else DexAnalysisResult(dexFound = false)
+            // UPD-02: In Quick Scan mode, skip heavy multi-DEX extraction for verified Play Store / system apps with valid release certs.
+            val skipHeavyDexForVerifiedQuickScan = quickScanMode &&
+                classification == AppClassification.VERIFIED &&
+                verdict == ScanVerdict.CLEAN
+            val dexAudit = if (!isSystem && !skipHeavyDexForVerifiedQuickScan) {
+                DexBytecodeAnalyzer.analyzeApkFile(apkFile)
+            } else {
+                DexAnalysisResult(dexFound = false)
+            }
             if (dexAudit.dexFound) {
                 inspectedComponents.add("Multi-DEX (${dexAudit.dexFilesAnalyzed.size} DEX files, ${dexAudit.classCount} classes)")
             }
@@ -610,9 +739,13 @@ class AppScannerEngine(
             AppClassification.UNKNOWN -> "No malicious indicators found (unverified third-party signer). Keep app updated from trusted sources."
         }
 
-        val showUninstall = classification == AppClassification.MALICIOUS && (
+        val showUninstall = !isSystem && (
             confidence >= 98 ||
-                matchedRules.any { it.startsWith("SIG:EXACT_HASH_MATCH") || it.startsWith("SIG:REPACKAGED_CLONE_CERT_MISMATCH") }
+                matchedRules.any {
+                    it.startsWith("SIG:EXACT_HASH_MATCH") ||
+                        it.startsWith("SIG:REPACKAGED_CLONE_CERT_MISMATCH") ||
+                        it.contains("DEBUG", ignoreCase = true)
+                }
             )
 
         val result = InstalledAppThreat(
@@ -647,6 +780,29 @@ class AppScannerEngine(
             showUninstallAction = showUninstall,
             userTrusted = userTrusted
         )
+
+        if (historyDb != null && sha256.isNotEmpty() && !userTrusted) {
+            try {
+                historyDb.putCachedAppScan(
+                    com.biantivirus.security.storage.CachedAppScanRecord(
+                        packageName = pkg.packageName,
+                        versionCode = vCode,
+                        lastUpdateTime = pkg.lastUpdateTime,
+                        apkSha256 = sha256,
+                        signingCertSha256 = certSha256,
+                        classification = classification.name,
+                        verdict = verdict.name,
+                        confidenceScore = confidence,
+                        threatName = threatName,
+                        matchedRulesCsv = matchedRules.joinToString("|"),
+                        summary = reason,
+                        forensicNote = evidence.joinToString("; "),
+                        cachedAtMs = System.currentTimeMillis()
+                    )
+                )
+            } catch (_: Exception) {
+            }
+        }
 
         if (verdict != ScanVerdict.CLEAN) {
             recordThreatInHistory(result)
@@ -813,13 +969,21 @@ class AppScannerEngine(
             val outFile = File(ctx.filesDir, "false_positive_reports.jsonl")
             val json = org.json.JSONObject().apply {
                 put("package", threat.packageName)
+                put("certSha256", threat.signingCertSha256)
                 put("verdict", threat.verdict.name)
                 put("classification", threat.classification.name)
                 put("sha256", threat.sha256)
+                put("matchedRules", threat.matchedRules.joinToString(","))
                 put("note", userNote)
                 put("ts", System.currentTimeMillis())
             }
             outFile.appendText(json.toString() + "\n")
+            historyDb?.recordFalsePositiveReport(
+                packageName = threat.packageName,
+                certSha256 = threat.signingCertSha256,
+                reason = userNote,
+                matchedRules = threat.matchedRules.joinToString(",")
+            )
             true
         } catch (_: Exception) {
             false
